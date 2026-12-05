@@ -6,6 +6,7 @@ from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.abdm.client import abdm_client
@@ -88,16 +89,41 @@ class ConsentService:
             care_contexts_json = json.dumps([cc.model_dump() for cc in detail.careContexts])
             hi_types_json = json.dumps(detail.hiTypes)
             raw_json = detail.model_dump_json(by_alias=True)
+            from_dt = (
+                detail.permission.dateRange.from_date.replace(tzinfo=timezone.utc)
+                if detail.permission.dateRange.from_date.tzinfo is None
+                else detail.permission.dateRange.from_date.astimezone(timezone.utc)
+            )
+            to_dt = (
+                detail.permission.dateRange.to_date.replace(tzinfo=timezone.utc)
+                if detail.permission.dateRange.to_date.tzinfo is None
+                else detail.permission.dateRange.to_date.astimezone(timezone.utc)
+            )
+            erase_dt = (
+                detail.permission.dataEraseAt.replace(tzinfo=timezone.utc)
+                if detail.permission.dataEraseAt.tzinfo is None
+                else detail.permission.dataEraseAt.astimezone(timezone.utc)
+            )
 
             if existing:
+                if existing.status in {"REVOKED", "EXPIRED", "DENIED"}:
+                    return ConsentHipOnNotifyPayload(
+                        acknowledgement=None,
+                        error=ErrorRepresentation(
+                            code="ABDM-1001",
+                            message=f"Consent '{consent_id}' is in terminal state '{existing.status}' and cannot be re-granted",
+                        ),
+                        response=response_ref,
+                    )
                 existing.status = status_val
                 existing.abha_address = detail.patient.id.strip().lower()
                 existing.care_contexts = care_contexts_json
                 existing.hi_types = hi_types_json
-                existing.date_range_from = detail.permission.dateRange.from_date
-                existing.date_range_to = detail.permission.dateRange.to_date
-                existing.data_erase_at = detail.permission.dataEraseAt
+                existing.date_range_from = from_dt
+                existing.date_range_to = to_dt
+                existing.data_erase_at = erase_dt
                 existing.raw_consent_detail = raw_json
+                await db.commit()
             else:
                 record = ConsentArtefactRecord(
                     consent_id=consent_id,
@@ -105,15 +131,43 @@ class ConsentService:
                     abha_address=detail.patient.id.strip().lower(),
                     care_contexts=care_contexts_json,
                     hi_types=hi_types_json,
-                    date_range_from=detail.permission.dateRange.from_date,
-                    date_range_to=detail.permission.dateRange.to_date,
-                    data_erase_at=detail.permission.dataEraseAt,
+                    date_range_from=from_dt,
+                    date_range_to=to_dt,
+                    data_erase_at=erase_dt,
                     raw_consent_detail=raw_json,
                     created_at=now_utc,
                 )
-                db.add(record)
-
-            await db.commit()
+                try:
+                    async with db.begin_nested():
+                        db.add(record)
+                        await db.flush()
+                    await db.commit()
+                except IntegrityError:
+                    await db.rollback()
+                    existing_after = (
+                        await db.execute(
+                            select(ConsentArtefactRecord).where(ConsentArtefactRecord.consent_id == consent_id)
+                        )
+                    ).scalar_one_or_none()
+                    if existing_after is not None and existing_after.status in {"REVOKED", "EXPIRED", "DENIED"}:
+                        return ConsentHipOnNotifyPayload(
+                            acknowledgement=None,
+                            error=ErrorRepresentation(
+                                code="ABDM-1001",
+                                message=f"Consent '{consent_id}' is in terminal state '{existing_after.status}' and cannot be re-granted",
+                            ),
+                            response=response_ref,
+                        )
+                    if existing_after is not None:
+                        existing_after.status = status_val
+                        existing_after.abha_address = detail.patient.id.strip().lower()
+                        existing_after.care_contexts = care_contexts_json
+                        existing_after.hi_types = hi_types_json
+                        existing_after.date_range_from = from_dt
+                        existing_after.date_range_to = to_dt
+                        existing_after.data_erase_at = erase_dt
+                        existing_after.raw_consent_detail = raw_json
+                        await db.commit()
 
         elif status_val in {"REVOKED", "EXPIRED"}:
             existing = (
@@ -129,8 +183,9 @@ class ConsentService:
                     response=response_ref,
                 )
 
-            existing.status = status_val
-            await db.commit()
+            if existing.status not in {"REVOKED", "EXPIRED", "DENIED"}:
+                existing.status = status_val
+                await db.commit()
 
         elif status_val == "DENIED":
             existing = (
@@ -139,7 +194,7 @@ class ConsentService:
                 )
             ).scalar_one_or_none()
 
-            if existing:
+            if existing and existing.status not in {"REVOKED", "EXPIRED", "DENIED"}:
                 existing.status = "DENIED"
                 await db.commit()
 

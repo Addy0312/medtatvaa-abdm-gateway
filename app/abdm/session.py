@@ -216,6 +216,16 @@ class AbdmSessionManager:
                 f"Network error connecting to ABDM Gateway ({type(exc).__name__})."
             )
 
+    async def invalidate_token(self, failed_token: Optional[str] = None) -> None:
+        """
+        Thread/coroutine-safe token invalidation under lock.
+        When failed_token is provided, only invalidates if the cached token still matches it,
+        preventing concurrent 401 retries from wiping a freshly fetched token.
+        """
+        async with self._lock:
+            if failed_token is None or self._access_token == failed_token:
+                self.clear_cache()
+
     def clear_cache(self):
         """Forces next request to refresh the token."""
         self._access_token = None

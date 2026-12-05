@@ -1,7 +1,7 @@
 import httpx
 import uuid
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 GATEWAY_BASE_URL = "http://localhost:8000/api/v1"
 
@@ -82,7 +82,7 @@ def run_unified_clinical_simulation():
             headers={"x-idempotency-key": f"cc-{uuid.uuid4().hex[:8]}"}
         )
         assert cc_res.status_code == 201
-        print(f"✅ Care Context created and linked to study reference: {study_id}")
+        print(f"OK: Local Care Context registered for study reference: {study_id}")
 
         # -------------------------------------------------------------
         # STEP 5: Radiologist Finalizes Canonical Diagnostic Report
@@ -103,9 +103,9 @@ def run_unified_clinical_simulation():
             },
             "study": {
                 "local_study_id": study_id,
-                "study_instance_uid": f"1.2.840.113619.2.55.3.{uuid.uuid4().hex[:8]}",
+                "study_instance_uid": f"1.2.840.113619.2.55.3.{uuid.uuid4().int % 10**10}",
                 "modality": "US",
-                "study_date_time": datetime.now().isoformat(),
+                "study_date_time": datetime.now(timezone.utc).isoformat(),
                 "description": "Ultrasound Whole Abdomen"
             },
             "report": {
@@ -114,7 +114,7 @@ def run_unified_clinical_simulation():
                 "title": "Ultrasound Whole Abdomen Report",
                 "findings": "Liver, gallbladder, spleen, pancreas, and both kidneys appear completely normal. No calculi or focal lesions detected.",
                 "impression": "Normal ultrasound whole abdomen study.",
-                "finalized_at": datetime.now().isoformat()
+                "finalized_at": datetime.now(timezone.utc).isoformat()
             },
             "reporting_practitioner": {
                 "name": "Dr. Ananya Sharma",

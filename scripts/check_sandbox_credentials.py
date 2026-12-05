@@ -1,7 +1,7 @@
 import asyncio
 import os
 import sys
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 # Ensure repository root is importable when run from anywhere
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -93,7 +93,6 @@ async def run_check() -> int:
 
     mgr = AbdmSessionManager()
     call_count = 0
-    original_post = None
 
     # Enforce at most one HTTP call per check run
     import httpx
@@ -126,6 +125,11 @@ async def run_check() -> int:
         print(f"Outcome: {category}")
         print(f"Detail: {detail}")
         print(f"Next step: {next_step}")
+        return 1
+    except Exception as exc:
+        print("Outcome: UNEXPECTED_ERROR")
+        print(f"Detail: {type(exc).__name__}: {str(exc)[:200]}")
+        print("Next step: Check local configuration and network stack.")
         return 1
 
 

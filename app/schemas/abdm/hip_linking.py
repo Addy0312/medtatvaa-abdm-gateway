@@ -62,12 +62,12 @@ class OnGenerateTokenCallback(BaseModel):
     error: Optional[CallbackErrorDetail] = None
 
     def correlation_request_id(self) -> Optional[str]:
-        if self.requestId:
-            return str(self.requestId)
         if self.response and self.response.requestId:
             return str(self.response.requestId)
         if self.resp and self.resp.requestId:
             return str(self.resp.requestId)
+        if self.requestId:
+            return str(self.requestId)
         return None
 
 
@@ -82,12 +82,12 @@ class OnCareContextCallback(BaseModel):
     error: Optional[CallbackErrorDetail] = None
 
     def correlation_request_id(self) -> Optional[str]:
-        if self.requestId:
-            return str(self.requestId)
         if self.response and self.response.requestId:
             return str(self.response.requestId)
         if self.resp and self.resp.requestId:
             return str(self.resp.requestId)
+        if self.requestId:
+            return str(self.requestId)
         return None
 
 

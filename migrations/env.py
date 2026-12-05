@@ -12,10 +12,10 @@ from alembic import context
 # 1. Add project root to sys.path so 'app' can be imported
 sys.path.insert(0, os.path.realpath(os.path.join(os.path.dirname(__file__), '..')))
 
-# 2. Import our application configuration and models
+# 2. Import our application configuration and all ORM models
 from app.core.config import settings
 from app.core.database import Base
-from app.models.entities import GatewayTransaction, CareContextRecord
+import app.models.entities  # noqa: F401
 
 # this is the Alembic Config object
 config = context.config
@@ -64,7 +64,14 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
-    asyncio.run(run_async_migrations())
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(run_async_migrations())
+        return
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool_exec:
+        pool_exec.submit(asyncio.run, run_async_migrations()).result()
 
 if context.is_offline_mode():
     run_migrations_offline()

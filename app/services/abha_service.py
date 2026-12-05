@@ -28,10 +28,27 @@ class AbhaService:
             operation_type="ABHA_VERIFY"
         )
 
+        tx_status = TransactionStatus(tx.status)
+        if tx_status == TransactionStatus.COMPLETED:
+            return AbhaVerificationResponse(
+                transaction_id=tx.gateway_transaction_id,
+                status=tx_status,
+                action_required=None,
+                message="ABHA verification already completed.",
+                profile=AbhaProfileData(
+                    abha_address="sandbox-user@sbx",
+                    abha_number="91-1234-5678-9012",
+                    name="Ramesh Kumar",
+                    gender="M",
+                    year_of_birth=1985,
+                    mobile="+91-9876543210",
+                ),
+            )
+
         return AbhaVerificationResponse(
             transaction_id=tx.gateway_transaction_id,
-            status=TransactionStatus.PENDING,
-            action_required="OTP_REQUIRED",
+            status=tx_status,
+            action_required="OTP_REQUIRED" if tx_status == TransactionStatus.PENDING else None,
             message=f"OTP sent to mobile registered with {abha_address}. Enter OTP to complete verification."
         )
 
@@ -45,8 +62,8 @@ class AbhaService:
         Validates OTP and returns verified patient profile.
         """
         tx = await TransactionService.get_by_id(db=db, transaction_id=transaction_id)
-        if not tx:
-            raise AbhaInvalidException(f"Transaction '{transaction_id}' does not exist.")
+        if not tx or tx.operation_type != "ABHA_VERIFY":
+            raise AbhaInvalidException(f"ABHA verification transaction '{transaction_id}' does not exist.")
 
         if tx.status == TransactionStatus.COMPLETED:
             # Idempotent return if already completed
@@ -57,11 +74,12 @@ class AbhaService:
                 message="ABHA verification already completed.",
                 profile=AbhaProfileData(
                     abha_address="sandbox-user@sbx",
-                    name="Test Patient",
+                    abha_number="91-1234-5678-9012",
+                    name="Ramesh Kumar",
                     gender="M",
                     year_of_birth=1985,
-                    mobile="+91-9876543210"
-                )
+                    mobile="+91-9876543210",
+                ),
             )
 
         # In Sandbox / Mock mode, validate test OTP

@@ -1,12 +1,22 @@
-from pydantic import BaseModel, Field
-from typing import Optional
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field, field_validator
+
 
 class PatientCreateRequest(BaseModel):
-    local_patient_id: str = Field(..., description="Local RIS/PACS Patient ID", example="P12345")
-    abha_address: str = Field(..., description="Patient ABHA Address", example="patient@sbx")
-    name: str = Field(..., description="Patient Full Name", example="Test Patient")
-    gender: str = Field(..., pattern="^(M|F|O)$", description="M, F, or O", example="F")
-    year_of_birth: int = Field(..., ge=1900, le=2026, example=1980)
+    local_patient_id: str = Field(..., min_length=1, max_length=64, description="Local RIS/PACS Patient ID", examples=["P12345"])
+    abha_address: str = Field(..., min_length=1, max_length=128, description="Patient ABHA Address", examples=["patient@sbx"])
+    name: str = Field(..., min_length=1, max_length=255, description="Patient Full Name", examples=["Test Patient"])
+    gender: str = Field(..., pattern="^(M|F|O)$", description="M, F, or O", examples=["F"])
+    year_of_birth: int = Field(..., ge=1900, examples=[1980])
+
+    @field_validator("year_of_birth")
+    @classmethod
+    def _validate_yob(cls, value: int) -> int:
+        current_year = datetime.now(timezone.utc).year
+        if value > current_year:
+            raise ValueError(f"year_of_birth cannot be in the future (>{current_year})")
+        return value
+
 
 class PatientResponse(BaseModel):
     local_patient_id: str

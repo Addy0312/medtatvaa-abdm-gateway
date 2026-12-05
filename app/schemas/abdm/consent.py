@@ -1,9 +1,15 @@
 # app/schemas/abdm/consent.py
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.abdm.discovery import ErrorRepresentation, GatewayResponseReference
+
+
+def _ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class ConsentPatientRef(BaseModel):
@@ -62,6 +68,17 @@ class ConsentDateRange(BaseModel):
     from_date: datetime = Field(..., alias="from")
     to_date: datetime = Field(..., alias="to")
 
+    @field_validator("from_date", "to_date")
+    @classmethod
+    def _normalize_dt(cls, value: datetime) -> datetime:
+        return _ensure_utc(value)
+
+    @model_validator(mode="after")
+    def _validate_range(self) -> "ConsentDateRange":
+        if self.from_date > self.to_date:
+            raise ValueError("dateRange.from must not be after dateRange.to")
+        return self
+
 
 class ConsentFrequency(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -79,12 +96,17 @@ class ConsentPermission(BaseModel):
     dataEraseAt: datetime
     frequency: Optional[ConsentFrequency] = None
 
+    @field_validator("dataEraseAt")
+    @classmethod
+    def _normalize_erase_at(cls, value: datetime) -> datetime:
+        return _ensure_utc(value)
+
 
 class ConsentDetail(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     schemaVersion: Optional[str] = "v3"
-    consentId: str
+    consentId: str = Field(..., min_length=1)
     createdAt: datetime
     patient: ConsentPatientRef
     careContexts: List[ConsentCareContextRef] = Field(default_factory=list)
@@ -96,15 +118,36 @@ class ConsentDetail(BaseModel):
     hiTypes: List[str] = Field(default_factory=list)
     permission: ConsentPermission
 
+    @field_validator("consentId")
+    @classmethod
+    def _validate_consent_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("consentId must not be blank")
+        return cleaned
+
+    @field_validator("createdAt")
+    @classmethod
+    def _normalize_created_at(cls, value: datetime) -> datetime:
+        return _ensure_utc(value)
+
 
 class ConsentNotificationBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     status: str = Field(..., description="GRANTED, EXPIRED, DENIED, REQUESTED, or REVOKED")
-    consentId: str
+    consentId: str = Field(..., min_length=1)
     consentDetail: Optional[ConsentDetail] = None
     signature: Optional[str] = None
     grantAcknowledgement: Optional[bool] = None
+
+    @field_validator("consentId")
+    @classmethod
+    def _validate_notif_consent_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("consentId must not be blank")
+        return cleaned
 
 
 class ConsentHipNotifyRequest(BaseModel):

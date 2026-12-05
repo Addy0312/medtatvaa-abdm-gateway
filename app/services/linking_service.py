@@ -44,10 +44,8 @@ def _generate_six_digit_otp() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def _masked_mobile_hint(abha_address: str) -> str:
-    local_part = abha_address.split("@", 1)[0]
-    suffix = local_part[-2:] if len(local_part) >= 2 else "**"
-    return f"******{suffix}"
+def _masked_mobile_hint(_abha_address: str) -> str:
+    return "******"
 
 
 def _session_attempts(session: LinkSession) -> int:
@@ -73,10 +71,13 @@ class LinkingService:
         existing_records = list(result.scalars().all())
 
         found_by_ref = {rec.care_context_reference: rec for rec in existing_records}
+        patient_ref = request.patient.referenceNumber.strip()
         missing_or_linked = [
             ref
             for ref in requested_refs
-            if ref not in found_by_ref or found_by_ref[ref].is_linked != 0
+            if ref not in found_by_ref
+            or found_by_ref[ref].is_linked != 0
+            or found_by_ref[ref].local_patient_id != patient_ref
         ]
 
         if not existing_records or missing_or_linked:
@@ -86,7 +87,7 @@ class LinkingService:
                 link=None,
                 error=ErrorRepresentation(
                     code="ABDM-1001",
-                    message="Requested care contexts are unavailable or already linked",
+                    message="Requested care contexts are unavailable, mismatched, or already linked",
                 ),
                 response=GatewayResponseReference(requestId=request_id),
             )
@@ -95,22 +96,6 @@ class LinkingService:
         link_ref_number = f"LR-{uuid4().hex[:10].upper()}"
         expiry = now_utc + timedelta(minutes=OTP_TTL_MINUTES)
         otp_code = _generate_six_digit_otp()
-
-        session = LinkSession(
-            link_ref_number=link_ref_number,
-            transaction_id=str(request.transactionId),
-            abha_address=abha_address,
-            patient_reference=request.patient.referenceNumber,
-            care_contexts=json.dumps(requested_refs),
-            otp=otp_code,
-            is_confirmed=0,
-            expires_at=expiry,
-        )
-        if hasattr(session, "attempts"):
-            session.attempts = 0
-
-        db.add(session)
-        await db.commit()
 
         mobile_hint = _masked_mobile_hint(abha_address)
         try:
@@ -122,6 +107,31 @@ class LinkingService:
                 type(exc).__name__,
                 str(exc)[:200],
             )
+            return LinkOnInitPayload(
+                transactionId=request.transactionId,
+                abhaAddress=abha_address,
+                link=None,
+                error=ErrorRepresentation(
+                    code="ABDM-9999",
+                    message="Failed to deliver OTP for linking",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
+            )
+
+        session = LinkSession(
+            link_ref_number=link_ref_number,
+            transaction_id=str(request.transactionId),
+            abha_address=abha_address,
+            patient_reference=patient_ref,
+            care_contexts=json.dumps(requested_refs),
+            otp=otp_code,
+            is_confirmed=0,
+            attempts=0,
+            expires_at=expiry,
+        )
+
+        db.add(session)
+        await db.commit()
 
         link_rep = LinkReferenceRepresentation(
             referenceNumber=link_ref_number,
@@ -192,9 +202,15 @@ class LinkingService:
         is_otp_valid = hmac.compare_digest(token.encode("utf-8"), session.otp.encode("utf-8"))
 
         if is_expired or not is_otp_valid:
-            next_attempts = current_attempts + 1
-            if hasattr(session, "attempts"):
-                session.attempts = next_attempts
+            # Atomic SQL increment avoids lost-update races on concurrent wrong attempts
+            await db.execute(
+                update(LinkSession)
+                .where(
+                    LinkSession.link_ref_number == link_ref,
+                    LinkSession.is_confirmed == 0,
+                )
+                .values(attempts=LinkSession.attempts + 1)
+            )
             await db.commit()
             # ABDM-1105 is documented in v3 confirm error codes; used here for failed OTP/expired confirmation.
             return LinkOnConfirmPayload(
@@ -206,26 +222,57 @@ class LinkingService:
                 response=GatewayResponseReference(requestId=request_id),
             )
 
-        session.is_confirmed = 1
         context_refs = json.loads(session.care_contexts)
+        unlinked_stmt = select(CareContextRecord).where(
+            CareContextRecord.abha_address == session.abha_address,
+            CareContextRecord.care_context_reference.in_(context_refs),
+            CareContextRecord.is_linked == 0,
+        )
+        unlinked_records = list((await db.execute(unlinked_stmt)).scalars().all())
+        if not unlinked_records:
+            return LinkOnConfirmPayload(
+                patient=None,
+                error=ErrorRepresentation(
+                    code="ABDM-1001",
+                    message="Requested care contexts are unavailable or already linked",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
+            )
+
+        # Atomic conditional confirm prevents concurrent double-confirm races
+        confirm_res = await db.execute(
+            update(LinkSession)
+            .where(
+                LinkSession.link_ref_number == link_ref,
+                LinkSession.is_confirmed == 0,
+                LinkSession.attempts < MAX_OTP_ATTEMPTS,
+            )
+            .values(is_confirmed=1)
+        )
+        if (confirm_res.rowcount or 0) == 0:
+            await db.rollback()
+            return LinkOnConfirmPayload(
+                patient=None,
+                error=ErrorRepresentation(
+                    code="ABDM-1001",
+                    message="No data found or link session already confirmed",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
+            )
 
         update_stmt = (
             update(CareContextRecord)
             .where(
                 CareContextRecord.abha_address == session.abha_address,
                 CareContextRecord.care_context_reference.in_(context_refs),
+                CareContextRecord.is_linked == 0,
             )
             .values(is_linked=1)
         )
         await db.execute(update_stmt)
         await db.commit()
 
-        fetch_stmt = select(CareContextRecord).where(
-            CareContextRecord.abha_address == session.abha_address,
-            CareContextRecord.care_context_reference.in_(context_refs),
-        )
-        rec_res = await db.execute(fetch_stmt)
-        linked_records = list(rec_res.scalars().all())
+        linked_records = unlinked_records
 
         care_contexts_repr = [
             CareContextRepresentation(

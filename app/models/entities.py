@@ -69,7 +69,7 @@ class LinkSession(Base):
     abha_address = Column(String(128), nullable=False)
     patient_reference = Column(String(64), nullable=False)
     care_contexts = Column(Text, nullable=False)
-    otp = Column(String(16), default="123456", nullable=False)
+    otp = Column(String(16), nullable=False)
     is_confirmed = Column(Integer, default=0, nullable=False)
     attempts = Column(Integer, default=0, server_default="0", nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
@@ -130,7 +130,11 @@ class DiagnosticReportStore(Base):
     idempotency_key = Column(String(128), unique=True, nullable=False, index=True)
     gateway_transaction_id = Column(
         String(36),
-        ForeignKey("gateway_transactions.gateway_transaction_id", ondelete="RESTRICT"),
+        ForeignKey(
+            "gateway_transactions.gateway_transaction_id",
+            name="fk_diagnostic_reports_gateway_transaction_id",
+            ondelete="RESTRICT",
+        ),
         nullable=False,
         index=True,
     )

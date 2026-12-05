@@ -1,9 +1,10 @@
 # app/api/v3/consent.py
+import logging
 from typing import Optional, Union
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from app.models.entities import GatewayTransaction, TransactionStatus
 from app.schemas.abdm.consent import ConsentHipNotifyRequest
 from app.services.consent_service import ConsentService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["ABDM v3 - Consent Notification"])
 
 
@@ -19,14 +21,38 @@ async def _handle_consent_notify_background(
     request_id: UUID,
     request_data: Union[ConsentHipNotifyRequest, dict],
 ) -> None:
-    parsed_request = (
-        ConsentHipNotifyRequest.model_validate(request_data)
-        if isinstance(request_data, dict)
-        else request_data
-    )
+    req_id_str = str(request_id)
     async with AsyncSessionLocal() as db:
-        payload = await ConsentService.process_consent_notify(db, request_id, parsed_request)
-        await ConsentService.dispatch_on_notify(payload)
+        try:
+            parsed_request = (
+                ConsentHipNotifyRequest.model_validate(request_data)
+                if isinstance(request_data, dict)
+                else request_data
+            )
+            payload = await ConsentService.process_consent_notify(db, request_id, parsed_request)
+            await ConsentService.dispatch_on_notify(payload)
+            await db.execute(
+                update(GatewayTransaction)
+                .where(GatewayTransaction.idempotency_key == req_id_str)
+                .values(status=TransactionStatus.COMPLETED)
+            )
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            logger.exception("Background consent notify task failed for request_id=%s", req_id_str)
+            try:
+                await db.execute(
+                    update(GatewayTransaction)
+                    .where(GatewayTransaction.idempotency_key == req_id_str)
+                    .values(
+                        status=TransactionStatus.FAILED_RETRYABLE,
+                        last_error_code="BACKGROUND_TASK_ERROR",
+                        last_provider_error=str(exc)[:500],
+                    )
+                )
+                await db.commit()
+            except Exception:
+                await db.rollback()
 
 
 @router.post(
@@ -57,12 +83,22 @@ async def consent_hip_notify(
         await db.rollback()
         existing_tx = (
             await db.execute(
-                select(GatewayTransaction).where(GatewayTransaction.idempotency_key == req_id_str)
+                select(GatewayTransaction).where(
+                    or_(
+                        GatewayTransaction.idempotency_key == req_id_str,
+                        GatewayTransaction.abdm_request_id == req_id_str,
+                    )
+                )
             )
         ).scalar_one_or_none()
         if existing_tx is None:
             raise
         if existing_tx.operation_type == "CONSENT_NOTIFY":
+            if existing_tx.status == TransactionStatus.FAILED_RETRYABLE:
+                existing_tx.status = TransactionStatus.PENDING
+                existing_tx.retry_count = (existing_tx.retry_count or 0) + 1
+                await db.commit()
+                background_tasks.add_task(_handle_consent_notify_background, request_id, request_data)
             return {"status": "ACCEPTED"}
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

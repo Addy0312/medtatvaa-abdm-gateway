@@ -1,9 +1,10 @@
 # app/api/v3/discovery.py
+import logging
 from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from app.models.entities import GatewayTransaction, TransactionStatus
 from app.schemas.abdm.discovery import CareContextDiscoverRequest
 from app.services.discovery_service import DiscoveryService
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["ABDM v3 - Care Context Discovery"])
 
 
@@ -19,9 +21,33 @@ async def _handle_discovery_background(
     request_id: UUID,
     request_data: CareContextDiscoverRequest,
 ) -> None:
+    req_id_str = str(request_id)
     async with AsyncSessionLocal() as db:
-        payload = await DiscoveryService.process_discovery(db, request_id, request_data)
-        await DiscoveryService.dispatch_on_discover(payload)
+        try:
+            payload = await DiscoveryService.process_discovery(db, request_id, request_data)
+            await DiscoveryService.dispatch_on_discover(payload)
+            await db.execute(
+                update(GatewayTransaction)
+                .where(GatewayTransaction.idempotency_key == req_id_str)
+                .values(status=TransactionStatus.COMPLETED)
+            )
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            logger.exception("Background discovery task failed for request_id=%s", req_id_str)
+            try:
+                await db.execute(
+                    update(GatewayTransaction)
+                    .where(GatewayTransaction.idempotency_key == req_id_str)
+                    .values(
+                        status=TransactionStatus.FAILED_RETRYABLE,
+                        last_error_code="BACKGROUND_TASK_ERROR",
+                        last_provider_error=str(exc)[:500],
+                    )
+                )
+                await db.commit()
+            except Exception:
+                await db.rollback()
 
 
 @router.post(
@@ -52,12 +78,22 @@ async def care_contexts_discover(
         await db.rollback()
         existing_tx = (
             await db.execute(
-                select(GatewayTransaction).where(GatewayTransaction.idempotency_key == req_id_str)
+                select(GatewayTransaction).where(
+                    or_(
+                        GatewayTransaction.idempotency_key == req_id_str,
+                        GatewayTransaction.abdm_request_id == req_id_str,
+                    )
+                )
             )
         ).scalar_one_or_none()
         if existing_tx is None:
             raise
         if existing_tx.operation_type == "CARE_CONTEXT_DISCOVER":
+            if existing_tx.status == TransactionStatus.FAILED_RETRYABLE:
+                existing_tx.status = TransactionStatus.PENDING
+                existing_tx.retry_count = (existing_tx.retry_count or 0) + 1
+                await db.commit()
+                background_tasks.add_task(_handle_discovery_background, request_id, request)
             return {"status": "ACCEPTED"}
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

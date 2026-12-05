@@ -6,6 +6,10 @@ import json
 from pathlib import Path
 import sys
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from app.services.fhir_validator import validate_document_bundle
 
 
@@ -18,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     bundle_path = Path(args[0])
     try:
         raw_content = bundle_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"ERROR FILE_UNREADABLE {bundle_path}: {exc}", file=sys.stderr)
         return 2
 

@@ -120,7 +120,7 @@ def parse_private_key(b64: str) -> int:
 
 def is_on_curve(x: int, y: int) -> bool:
     """Return True iff (x, y) is a valid affine point on the Weierstrass curve."""
-    if not (isinstance(x, int) and isinstance(y, int)):
+    if isinstance(x, bool) or isinstance(y, bool) or not (isinstance(x, int) and isinstance(y, int)):
         return False
     if x < 0 or x >= P or y < 0 or y >= P:
         return False
@@ -149,6 +149,8 @@ def _read_der_length(buf: bytes, offset: int) -> tuple[int, int]:
     num_octets = first & 0x7F
     if num_octets > 4 or offset + num_octets > len(buf):
         raise InvalidPublicKeyError("Invalid or truncated DER multi-byte length.")
+    if buf[offset] == 0x00:
+        raise InvalidPublicKeyError("Non-minimal DER length encoding (leading zero octet).")
     length = int.from_bytes(buf[offset : offset + num_octets], byteorder="big")
     offset += num_octets
     if length < 0x80:
@@ -171,13 +173,22 @@ def _extract_point_from_spki_der(der_bytes: bytes) -> bytes:
 
     seq_end = pos + seq_len
 
-    # 1. AlgorithmIdentifier SEQUENCE (0x30)
+    # 1. AlgorithmIdentifier SEQUENCE (0x30) containing a valid EC/X25519 OID
     if pos >= seq_end or der_bytes[pos] != 0x30:
         raise InvalidPublicKeyError("Missing AlgorithmIdentifier SEQUENCE in SPKI.")
-    alg_len, pos = _read_der_length(der_bytes, pos + 1)
-    pos += alg_len
-    if pos > seq_end:
-        raise InvalidPublicKeyError("AlgorithmIdentifier overruns SEQUENCE.")
+    alg_len, alg_start = _read_der_length(der_bytes, pos + 1)
+    alg_end = alg_start + alg_len
+    if alg_end > seq_end or alg_len < 2 or der_bytes[alg_start] != 0x06:
+        raise InvalidPublicKeyError("Invalid or empty AlgorithmIdentifier in SPKI.")
+    oid_len, oid_start = _read_der_length(der_bytes, alg_start + 1)
+    oid_end = oid_start + oid_len
+    if oid_end > alg_end or oid_len == 0:
+        raise InvalidPublicKeyError("Truncated AlgorithmIdentifier OID in SPKI.")
+    oid_bytes = der_bytes[oid_start:oid_end]
+    # Accept id-ecPublicKey (1.2.840.10045.2.1) and id-X25519 (1.3.101.110)
+    if oid_bytes not in {b"\x2a\x86\x48\xce\x3d\x02\x01", b"\x2b\x65\x6e"}:
+        raise InvalidPublicKeyError("Unsupported SPKI AlgorithmIdentifier OID for Curve25519.")
+    pos = alg_end
 
     # 2. subjectPublicKey BIT STRING (0x03)
     if pos >= seq_end or der_bytes[pos] != 0x03:
@@ -325,6 +336,10 @@ def _scalar_mul_jacobian(scalar: int, point: AffinePoint) -> JacobianPoint:
 
 def scalar_multiply(scalar: int, point: AffinePoint) -> AffinePoint | None:
     """Multiply an affine point by scalar and return affine coordinates or None for infinity."""
+    if isinstance(scalar, bool) or not isinstance(scalar, int):
+        raise InvalidPrivateKeyError("Scalar must be an integer.")
+    if scalar < 0 or scalar >= (1 << 256):
+        raise InvalidPrivateKeyError("Scalar must be in range [0, 2^256 - 1].")
     jac = _scalar_mul_jacobian(scalar, point)
     return _jacobian_to_affine(jac)
 

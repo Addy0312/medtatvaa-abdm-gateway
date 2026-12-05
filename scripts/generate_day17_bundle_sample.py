@@ -4,7 +4,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 from uuid import UUID
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from app.schemas.canonical_report import (
     CanonicalDiagnosticReportPayload,
@@ -87,7 +92,7 @@ def main() -> None:
         bundle_timestamp=bundle_timestamp,
     )
 
-    out_path = Path("docs/samples/day17-diagnostic-report-bundle.json")
+    out_path = REPO_ROOT / "docs" / "samples" / "day17-diagnostic-report-bundle.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 

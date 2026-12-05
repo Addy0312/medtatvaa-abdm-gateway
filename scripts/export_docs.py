@@ -2,20 +2,24 @@ import sys
 import os
 
 # Ensure project root is in Python path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 import json
 from app.main import app
 
+
 def export_documentation():
-    os.makedirs("docs", exist_ok=True)
+    docs_dir = os.path.join(REPO_ROOT, "docs")
+    os.makedirs(docs_dir, exist_ok=True)
 
     # 1. Export OpenAPI JSON
     openapi_data = app.openapi()
-    openapi_path = os.path.join("docs", "openapi.json")
+    openapi_path = os.path.join(docs_dir, "openapi.json")
     with open(openapi_path, "w", encoding="utf-8") as f:
         json.dump(openapi_data, f, indent=2)
-    print(f"✅ Exported OpenAPI specification to: {openapi_path}")
+    print(f"Exported OpenAPI specification to: {openapi_path}")
 
     # 2. Build Postman Collection v2.1.0
     postman_collection = {
@@ -156,10 +160,10 @@ def export_documentation():
         ]
     }
 
-    postman_path = os.path.join("docs", "Medtatvaa_Gateway_Postman_Collection.json")
+    postman_path = os.path.join(docs_dir, "Medtatvaa_Gateway_Postman_Collection.json")
     with open(postman_path, "w", encoding="utf-8") as f:
         json.dump(postman_collection, f, indent=2)
-    print(f"✅ Exported Postman collection to: {postman_path}")
+    print(f"Exported Postman collection to: {postman_path}")
 
 if __name__ == "__main__":
     export_documentation()

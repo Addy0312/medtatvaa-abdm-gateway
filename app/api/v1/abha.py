@@ -18,7 +18,7 @@ router = APIRouter(prefix="/abha", tags=["ABHA Identity (M1)"])
 )
 async def verify_or_link_abha(
     payload: AbhaVerifyRequest,
-    x_idempotency_key: str = Header(..., description="Unique client request ID"),
+    x_idempotency_key: str = Header(..., min_length=1, max_length=128, description="Unique client request ID"),
     db: AsyncSession = Depends(get_db)
 ):
     """

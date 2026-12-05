@@ -1,10 +1,24 @@
 from pydantic import BaseModel, Field
 
+
 class CareContextCreateRequest(BaseModel):
-    local_patient_id: str = Field(..., example="P12345")
-    abha_address: str = Field(..., example="patient@sbx")
-    care_context_reference: str = Field(..., description="Study ID or Accession Number", example="US-2026-0001")
-    display_name: str = Field(..., description="Readable study label", example="Ultrasound Abdomen - 31 Oct 2026")
+    local_patient_id: str = Field(..., min_length=1, max_length=64, examples=["P12345"])
+    abha_address: str = Field(..., min_length=1, max_length=128, examples=["patient@sbx"])
+    care_context_reference: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="Study ID or Accession Number",
+        examples=["US-2026-0001"],
+    )
+    display_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="Readable study label",
+        examples=["Ultrasound Abdomen - 31 Oct 2026"],
+    )
+
 
 class CareContextResponse(BaseModel):
     id: str

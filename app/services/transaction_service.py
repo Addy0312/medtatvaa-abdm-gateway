@@ -4,10 +4,11 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.exceptions import MedtatvaaBaseException
 from app.models.entities import GatewayTransaction, TransactionStatus
 
 
-class TransactionConflictError(Exception):
+class TransactionConflictError(MedtatvaaBaseException):
     """Raised when transaction creation or idempotency lookup encounters a conflict."""
 
     def __init__(
@@ -17,11 +18,14 @@ class TransactionConflictError(Exception):
         details: Optional[object] = None,
         transaction_id: Optional[str] = None,
     ):
-        super().__init__(message)
-        self.message = message
+        super().__init__(
+            error_code=code,
+            message=message,
+            status_code=409,
+            details=details,
+            transaction_id=transaction_id,
+        )
         self.code = code
-        self.details = details
-        self.transaction_id = transaction_id
 
 
 class TransactionService:
@@ -71,8 +75,7 @@ class TransactionService:
                 await db.commit()
                 await db.refresh(new_tx)
         except IntegrityError as exc:
-            if commit:
-                await db.rollback()
+            await db.rollback()
             raise TransactionConflictError(
                 message="Idempotency key already exists concurrently.",
                 code="IDEMPOTENCY_CONFLICT",

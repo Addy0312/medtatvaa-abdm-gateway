@@ -1,6 +1,7 @@
 # app/main.py
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from app.core.config import settings
@@ -23,10 +24,16 @@ from app.api.v3.consent import router as v3_consent_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.core.database import engine, Base
-    import app.models.entities
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield
+    import app.models.entities  # noqa: F401
+    if settings.ENV.strip().lower() in {"local", "test"}:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    try:
+        yield
+    finally:
+        from app.abdm.client import abdm_client
+        await abdm_client.aclose()
+        await engine.dispose()
 
 
 app = FastAPI(
@@ -55,15 +62,20 @@ async def medtatvaa_exception_handler(request: Request, exc: MedtatvaaBaseExcept
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    error_code = (
+        "FHIR_VALIDATION_FAILED"
+        if request.url.path.startswith(f"{settings.API_V1_STR}/records")
+        else "VALIDATION_FAILED"
+    )
     return JSONResponse(
         status_code=422,
         content={
             "transaction_id": None,
             "status": "FAILED_FINAL",
-            "error_code": "FHIR_VALIDATION_FAILED",
+            "error_code": error_code,
             "message": "Invalid request payload format",
-            "details": exc.errors(),
-        }
+            "details": jsonable_encoder(exc.errors()),
+        },
     )
 
 

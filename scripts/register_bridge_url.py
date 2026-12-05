@@ -66,6 +66,11 @@ def validate_bridge_url(url: str, allow_http: bool = False, force: bool = False)
     else:
         raise ValueError("Bridge URL must start with https:// (or http:// with --allow-http).")
 
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Bridge URL must not contain embedded userinfo credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Bridge URL must not contain query parameters or fragments.")
+
     host = parsed.hostname
     if not host:
         raise ValueError("Bridge URL must include a valid host.")
@@ -106,10 +111,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 async def _run_registration(url: str, allow_http: bool, force: bool) -> int:
-    if url.strip().lower().startswith("http://"):
-        print("Warning: Using http:// instead of https:// is only intended for local tunnel testing.")
-
     normalized_url = validate_bridge_url(url, allow_http=allow_http, force=force)
+    if normalized_url.startswith("http://"):
+        print("Warning: Using http:// instead of https:// is only intended for local tunnel testing.")
     result = await abdm_client.update_bridge_url(normalized_url)
     status_code = result.get("status_code")
 

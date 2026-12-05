@@ -41,7 +41,7 @@ def _conflict_response(
 )
 async def submit_diagnostic_report(
     payload: CanonicalDiagnosticReportPayload,
-    x_idempotency_key: str = Header(..., description="Unique client request ID to prevent duplicates"),
+    x_idempotency_key: str = Header(..., min_length=1, max_length=128, description="Unique client request ID to prevent duplicates"),
     db: AsyncSession = Depends(get_db),
 ) -> TransactionResponse | Response:
     """
@@ -137,12 +137,13 @@ async def submit_diagnostic_report(
         )
 
         if not existing_cc:
+            display_name = f"{payload.study.description} - {payload.report.title}"[:255]
             new_cc = CareContextRecord(
                 id=str(uuid.uuid4()),
                 local_patient_id=payload.patient.local_patient_id,
                 abha_address=payload.patient.abha_address,
                 care_context_reference=payload.study.local_study_id,
-                display_name=f"{payload.study.description} - {payload.report.title}",
+                display_name=display_name,
                 is_linked=0,
             )
             db.add(new_cc)
@@ -153,12 +154,33 @@ async def submit_diagnostic_report(
             idempotency_key=x_idempotency_key,
             gateway_transaction=tx,
             commit=False,
+            skip_identity_check=True,
         )
 
         await db.commit()
         await db.refresh(tx)
     except (DiagnosticReportConflictError, TransactionConflictError) as exc:
         await db.rollback()
+        if isinstance(exc, TransactionConflictError) and exc.code == "IDEMPOTENCY_CONFLICT":
+            replay_tx = await TransactionService.get_by_idempotency_key(db=db, idempotency_key=x_idempotency_key)
+            replay_report = await DiagnosticReportService.get_by_idempotency_key(db=db, idempotency_key=x_idempotency_key)
+            if (
+                replay_tx is not None
+                and replay_tx.operation_type == "REPORT_SHARE"
+                and replay_report is not None
+                and replay_report.gateway_transaction_id == replay_tx.gateway_transaction_id
+                and replay_report.payload_hash == payload_hash
+                and replay_report.abha_address == payload.patient.abha_address
+                and replay_report.local_patient_id == payload.patient.local_patient_id
+                and replay_report.care_context_reference == payload.study.local_study_id
+                and replay_report.local_report_id == payload.report.local_report_id
+            ):
+                return TransactionResponse(
+                    transaction_id=replay_tx.gateway_transaction_id,
+                    status=TransactionStatus(replay_tx.status),
+                    abdm_request_id=replay_tx.abdm_request_id,
+                    message="Diagnostic report accepted and queued for NRCeS FHIR conversion.",
+                )
         return _conflict_response(
             message=exc.message,
             error_code=exc.code,
@@ -167,6 +189,25 @@ async def submit_diagnostic_report(
         )
     except IntegrityError:
         await db.rollback()
+        replay_tx = await TransactionService.get_by_idempotency_key(db=db, idempotency_key=x_idempotency_key)
+        replay_report = await DiagnosticReportService.get_by_idempotency_key(db=db, idempotency_key=x_idempotency_key)
+        if (
+            replay_tx is not None
+            and replay_tx.operation_type == "REPORT_SHARE"
+            and replay_report is not None
+            and replay_report.gateway_transaction_id == replay_tx.gateway_transaction_id
+            and replay_report.payload_hash == payload_hash
+            and replay_report.abha_address == payload.patient.abha_address
+            and replay_report.local_patient_id == payload.patient.local_patient_id
+            and replay_report.care_context_reference == payload.study.local_study_id
+            and replay_report.local_report_id == payload.report.local_report_id
+        ):
+            return TransactionResponse(
+                transaction_id=replay_tx.gateway_transaction_id,
+                status=TransactionStatus(replay_tx.status),
+                abdm_request_id=replay_tx.abdm_request_id,
+                message="Diagnostic report accepted and queued for NRCeS FHIR conversion.",
+            )
         return _conflict_response(
             message="Concurrent conflict while persisting diagnostic report, care context, or transaction.",
             error_code="CONCURRENT_PERSISTENCE_CONFLICT",

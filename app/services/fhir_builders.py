@@ -306,7 +306,7 @@ def build_patient_resource(
         }
     ]
 
-    if config.abha_identifier_system is not None and payload.patient.abha_address.strip():
+    if config.abha_identifier_system is not None and (payload.patient.abha_address or "").strip():
         identifiers.append(
             {
                 "type": {

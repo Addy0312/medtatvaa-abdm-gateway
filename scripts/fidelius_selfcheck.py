@@ -32,23 +32,28 @@ def _clamp_scalar_25519(raw: bytes) -> int:
     return int.from_bytes(bytes(b), byteorder="little")
 
 
+def _check(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
 def main() -> int:
     try:
         # 1. Keygen check
         hiu = generate_key_material()
         hip = generate_key_material()
-        assert len(parse_nonce(hiu.nonce_b64)) == 32
-        assert len(parse_nonce(hip.nonce_b64)) == 32
-        assert public_key_from_private(hiu.private_key_b64) == hiu.public_key_b64
-        assert public_key_from_private(hip.private_key_b64) == hip.public_key_b64
+        _check(len(parse_nonce(hiu.nonce_b64)) == 32, "HIU nonce length != 32")
+        _check(len(parse_nonce(hip.nonce_b64)) == 32, "HIP nonce length != 32")
+        _check(public_key_from_private(hiu.private_key_b64) == hiu.public_key_b64, "HIU pubkey mismatch")
+        _check(public_key_from_private(hip.private_key_b64) == hip.public_key_b64, "HIP pubkey mismatch")
         parse_public_key(hiu.public_key_b64)
         parse_public_key(hip.public_key_b64)
 
         # 2. ECDH handshake check
         s_hiu = derive_shared_secret(hiu.private_key_b64, hip.public_key_b64)
         s_hip = derive_shared_secret(hip.private_key_b64, hiu.public_key_b64)
-        assert len(s_hiu) == 32
-        assert s_hiu == s_hip
+        _check(len(s_hiu) == 32, "Shared secret length != 32")
+        _check(s_hiu == s_hip, "ECDH shared secret mismatch")
 
         # 3. 25 birational oracle checks vs RFC 7748 X25519
         rng = random.Random(42)
@@ -68,14 +73,14 @@ def main() -> int:
             x_pub_b_raw = x_priv_b.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
             u_pub_b = int.from_bytes(x_pub_b_raw, "little")
             w_pub_b_x, _ = parse_public_key(b_pub_b64)
-            assert w_pub_b_x == (u_pub_b + MONTGOMERY_A * inv3) % P
+            _check(w_pub_b_x == (u_pub_b + MONTGOMERY_A * inv3) % P, "Birational pubkey x-coord mismatch")
 
             u_shared = int.from_bytes(
                 x_priv_a.exchange(x25519.X25519PublicKey.from_public_bytes(x_pub_b_raw)),
                 "little",
             )
             w_x = int.from_bytes(derive_shared_secret(a_priv_b64, b_pub_b64), "big")
-            assert w_x == (u_shared + MONTGOMERY_A * inv3) % P
+            _check(w_x == (u_shared + MONTGOMERY_A * inv3) % P, "Birational ECDH secret mismatch")
 
         print("PASS: fidelius_selfcheck (keygen=OK, handshake=OK, oracle_checks=25/25)")
         return 0

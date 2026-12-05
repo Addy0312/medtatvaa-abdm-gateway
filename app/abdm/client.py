@@ -8,6 +8,7 @@ import httpx
 
 from app.abdm.session import AbdmSessionManager, session_manager
 from app.core.config import settings
+from app.core.exceptions import AbdmAuthFailedException
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,17 @@ class AbdmClient:
     def __init__(self, session_mgr: Optional[AbdmSessionManager] = None):
         self.session_manager = session_mgr or session_manager
         self.base_url = settings.ABDM_BASE_URL.rstrip("/")
+        self._http_client: Optional[httpx.AsyncClient] = None
+
+    def _get_http_client(self) -> httpx.AsyncClient:
+        if self._http_client is None or getattr(self._http_client, "is_closed", False):
+            self._http_client = httpx.AsyncClient(timeout=15.0)
+        return self._http_client
+
+    async def aclose(self) -> None:
+        if self._http_client is not None and not getattr(self._http_client, "is_closed", False):
+            await self._http_client.aclose()
+        self._http_client = None
 
     def _build_headers(
         self,
@@ -81,16 +93,19 @@ class AbdmClient:
                 link_token=link_token,
             )
 
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                response = await client.request(
-                    method=method.upper(),
-                    url=url,
-                    json=sanitized_payload,
-                    headers=headers,
-                )
+            client = self._get_http_client()
+            response = await client.request(
+                method=method.upper(),
+                url=url,
+                json=sanitized_payload,
+                headers=headers,
+            )
 
             if response.status_code == 401:
-                self.session_manager.clear_cache()
+                if isinstance(self.session_manager, AbdmSessionManager):
+                    await self.session_manager.invalidate_token(token)
+                else:
+                    self.session_manager.clear_cache()
                 fresh_token = await self.session_manager.get_valid_token()
                 retry_headers = self._build_headers(
                     token=fresh_token,
@@ -98,13 +113,13 @@ class AbdmClient:
                     include_hip_id=include_hip_id,
                     link_token=link_token,
                 )
-                async with httpx.AsyncClient(timeout=15.0) as client:
-                    response = await client.request(
-                        method=method.upper(),
-                        url=url,
-                        json=sanitized_payload,
-                        headers=retry_headers,
-                    )
+                client = self._get_http_client()
+                response = await client.request(
+                    method=method.upper(),
+                    url=url,
+                    json=sanitized_payload,
+                    headers=retry_headers,
+                )
 
             status = response.status_code
             if status == 503:
@@ -147,6 +162,20 @@ class AbdmClient:
                 "request_id": req_id,
             }
 
+        except AbdmAuthFailedException as exc:
+            logger.warning(
+                "ABDM v3 %s %s auth failed (request_id=%s): %s",
+                method.upper(),
+                path,
+                req_id,
+                str(exc)[:300],
+            )
+            return {
+                "status_code": 401,
+                "error": str(exc),
+                "error_code": exc.error_code,
+                "request_id": req_id,
+            }
         except Exception as exc:
             logger.warning(
                 "ABDM v3 %s %s failed (request_id=%s, err_type=%s): %s",

@@ -1,34 +1,54 @@
+import os
 import subprocess
 import sys
-import time
 
-def run_migrations_and_start_server():
+
+def run_migrations_and_start_server() -> None:
     print("=" * 60)
-    print("🚀 MEDTATVAA ABDM GATEWAY CONTAINER INITIALIZING")
+    print("MEDTATVAA ABDM GATEWAY INITIALIZING")
     print("=" * 60)
 
-    # 1. Run Alembic Database Migrations
-    print("\n[1/2] Running automated database migrations (Alembic)...")
-    try:
-        subprocess.run(["alembic", "upgrade", "head"], check=True)
-        print("✅ Database migrations applied successfully.")
-    except subprocess.CalledProcessError as e:
-        print(f"❌ Migration failed with error code: {e.returncode}")
-        sys.exit(1)
+    skip_migrations = os.environ.get("SKIP_MIGRATIONS", "").strip().lower() in {"1", "true", "yes"}
+    if skip_migrations:
+        print("\n[1/2] Skipping database migrations (SKIP_MIGRATIONS enabled).")
+    else:
+        print("\n[1/2] Running automated database migrations (Alembic)...")
+        try:
+            subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+            print("Database migrations applied successfully.")
+        except subprocess.CalledProcessError as e:
+            print(f"Migration failed with error code: {e.returncode}", file=sys.stderr)
+            sys.exit(1)
 
-    # 2. Launch Uvicorn Server
-    print("\n[2/2] Starting Uvicorn API server on 0.0.0.0:8000...")
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = os.environ.get("PORT", "8000")
+    uvicorn_cmd = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        host,
+        "--port",
+        port,
+    ]
+
+    print(f"\n[2/2] Starting Uvicorn API server on {host}:{port}...")
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    if os.name == "posix":
+        # Replace PID 1 with uvicorn so SIGTERM/SIGINT are handled cleanly by the server.
+        os.execvp(uvicorn_cmd[0], uvicorn_cmd)
+
     try:
-        subprocess.run([
-            "uvicorn", "app.main:app", 
-            "--host", "0.0.0.0", 
-            "--port", "8000"
-        ], check=True)
+        subprocess.run(uvicorn_cmd, check=True)
     except KeyboardInterrupt:
-        print("\n🛑 Gateway container shutting down cleanly.")
+        print("\nGateway shutting down cleanly.")
     except subprocess.CalledProcessError as e:
-        print(f"❌ Server exited with error: {e}")
+        print(f"Server exited with error: {e}", file=sys.stderr)
         sys.exit(1)
+
 
 if __name__ == "__main__":
     run_migrations_and_start_server()

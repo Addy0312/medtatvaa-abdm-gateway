@@ -67,13 +67,10 @@ _URN_UUID_RE = re.compile(
     r"^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 )
 _FHIR_INSTANT_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$"
-)
-_FHIR_DATETIME_TZ_RE = re.compile(
-    r"^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2}))?)?)?$"
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$"
 )
 _FHIR_DATETIME_WITH_TIME_TZ_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$"
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$"
 )
 _BIRTHDATE_RE = re.compile(r"^\d{4}(?:-\d{2}(?:-\d{2})?)?$")
 
@@ -301,16 +298,22 @@ def _is_valid_uri(value: Any) -> bool:
     if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
         return False
     parsed = urlparse(value)
-    return bool(parsed.scheme and parsed.netloc) or (
-        parsed.scheme in {"urn", "http", "https"} and bool(parsed.path)
-    )
+    if not parsed.scheme:
+        return False
+    if parsed.scheme in {"http", "https"}:
+        return bool(parsed.netloc)
+    return bool(parsed.netloc or parsed.path)
+
+
+def _truncate_fractional_seconds(value: str) -> str:
+    return re.sub(r"(\.\d{6})\d+", r"\1", value)
 
 
 def _is_valid_instant(value: Any) -> bool:
     if not isinstance(value, str) or not _FHIR_INSTANT_RE.match(value):
         return False
     try:
-        datetime.fromisoformat(value)
+        datetime.fromisoformat(_truncate_fractional_seconds(value))
         return True
     except ValueError:
         return False
@@ -848,15 +851,22 @@ def _validate_diagnostic_report(
     )
 
     performers = dr.get("performer")
-    if isinstance(performers, list):
-        for idx, perf in enumerate(performers):
-            _get_ref_target_type(
-                perf,
-                f"{res_path}.performer[{idx}]",
-                full_url_to_resource,
-                {"Organization", "Practitioner"},
-                engine,
+    if performers is not None:
+        if not isinstance(performers, list):
+            engine.add(
+                "DIAGNOSTIC_REPORT_PERFORMER_INVALID",
+                f"{res_path}.performer",
+                "DiagnosticReport.performer must be a list when provided.",
             )
+        else:
+            for idx, perf in enumerate(performers):
+                _get_ref_target_type(
+                    perf,
+                    f"{res_path}.performer[{idx}]",
+                    full_url_to_resource,
+                    {"Organization", "Practitioner"},
+                    engine,
+                )
 
     interpreters = dr.get("resultsInterpreter")
     if not isinstance(interpreters, list) or len(interpreters) == 0:
@@ -955,6 +965,12 @@ def _validate_diagnostic_report(
                     f"{pf_path}.data",
                     "presentedForm.data must be non-empty strict base64 without whitespace or bad padding.",
                 )
+            elif len(b64_data) > MAX_PDF_BASE64_CHARS:
+                engine.add(
+                    "PRESENTED_FORM_DATA_INVALID",
+                    f"{pf_path}.data",
+                    f"presentedForm.data exceeds max allowed base64 length ({MAX_PDF_BASE64_CHARS}).",
+                )
             else:
                 try:
                     decoded_bytes = base64.b64decode(b64_data, validate=True)
@@ -1010,6 +1026,18 @@ def _validate_patient(
             f"{res_path}.name",
             "Patient.name must be a non-empty list.",
         )
+    else:
+        for idx, nitem in enumerate(names):
+            if not isinstance(nitem, dict) or not (
+                _is_non_empty_str(nitem.get("text"))
+                or _is_non_empty_str(nitem.get("family"))
+                or (isinstance(nitem.get("given"), list) and any(_is_non_empty_str(g) for g in nitem["given"]))
+            ):
+                engine.add(
+                    "PATIENT_NAME_INVALID",
+                    f"{res_path}.name[{idx}]",
+                    "Patient.name item must be a valid HumanName object with text, family, or given.",
+                )
     gender = pat.get("gender")
     if not isinstance(gender, str) or gender not in _PATIENT_GENDERS:
         engine.add(
@@ -1058,6 +1086,18 @@ def _validate_practitioner(
             f"{res_path}.name",
             "Practitioner.name must be a non-empty list.",
         )
+    else:
+        for idx, nitem in enumerate(names):
+            if not isinstance(nitem, dict) or not (
+                _is_non_empty_str(nitem.get("text"))
+                or _is_non_empty_str(nitem.get("family"))
+                or (isinstance(nitem.get("given"), list) and any(_is_non_empty_str(g) for g in nitem["given"]))
+            ):
+                engine.add(
+                    "PRACTITIONER_NAME_INVALID",
+                    f"{res_path}.name[{idx}]",
+                    "Practitioner.name item must be a valid HumanName object with text, family, or given.",
+                )
 
 
 def _validate_observation(
@@ -1188,6 +1228,14 @@ def validate_document_bundle(
             f"Expected resourceType 'Bundle', got {bundle.get('resourceType')!r}.",
         )
 
+    bundle_id = bundle.get("id")
+    if bundle_id is not None and (not isinstance(bundle_id, str) or not _FHIR_ID_RE.match(bundle_id)):
+        engine.add(
+            "BUNDLE_ID_INVALID",
+            "Bundle.id",
+            f"Invalid FHIR Bundle.id {bundle_id!r}.",
+        )
+
     meta = bundle.get("meta")
     if not isinstance(meta, dict):
         engine.add("BUNDLE_META_MISSING", "Bundle.meta", "Bundle.meta must be an object.")
@@ -1314,14 +1362,6 @@ def validate_document_bundle(
                 f"Invalid FHIR resource id {rid!r}.",
             )
         else:
-            if rid in seen_ids_overall:
-                engine.add(
-                    "DUPLICATE_RESOURCE_ID",
-                    f"{rpath}.id",
-                    f"Duplicate resource id {rid!r} across bundle.",
-                )
-            seen_ids_overall.add(rid)
-
             type_id_key = (rtype, rid)
             if type_id_key in seen_ids_by_type:
                 engine.add(
@@ -1329,6 +1369,13 @@ def validate_document_bundle(
                     f"{rpath}.id",
                     f"Duplicate resource id {rid!r} for resourceType {rtype}.",
                 )
+            elif rid in seen_ids_overall:
+                engine.add(
+                    "DUPLICATE_RESOURCE_ID",
+                    f"{rpath}.id",
+                    f"Duplicate resource id {rid!r} across bundle.",
+                )
+            seen_ids_overall.add(rid)
             seen_ids_by_type[type_id_key] = rpath
 
         full_url = entry.get("fullUrl")
