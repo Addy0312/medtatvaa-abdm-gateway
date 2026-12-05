@@ -1,6 +1,8 @@
 # app/core/config.py
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Medtatvaa ABDM Gateway"
@@ -14,7 +16,7 @@ class Settings(BaseSettings):
 
     # ABDM Sandbox Credentials
     ABDM_BASE_URL: str = "https://dev.abdm.gov.in"
-    ABDM_SESSION_PATH: str = "/gateway/v0.5/sessions"
+    ABDM_SESSION_PATH: str = "/api/hiecm/gateway/v3/sessions"
     ABDM_CM_ID: str = "sbx"  # Sandbox Consent Manager ID
     ABDM_CLIENT_ID: Optional[str] = "mock_client_id"
     ABDM_CLIENT_SECRET: Optional[str] = "mock_client_secret"
@@ -27,7 +29,24 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
+
+    @field_validator("ABDM_BASE_URL")
+    @classmethod
+    def _normalise_base_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        if cleaned.endswith("/gateway"):
+            cleaned = cleaned[: -len("/gateway")].rstrip("/")
+        return cleaned
+
+    @field_validator("ABDM_SESSION_PATH")
+    @classmethod
+    def _normalise_session_path(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        if not cleaned.startswith("/"):
+            cleaned = f"/{cleaned}"
+        return cleaned
+
 
 settings = Settings()
