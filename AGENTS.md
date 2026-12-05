@@ -5,7 +5,7 @@ Standing rules from Aditya (the repo owner) for any AI agent that touches this c
 ## 1. How code gets written
 
 - The agent works directly as the sole implementer and verifier in this repository (the earlier two-agent split rule is retired).
-- One roadmap day at a time. Never start the next day of the plan until the user says go. The roadmap and current position are in [docs/HANDOVER.md](docs/HANDOVER.md) section 2.
+- The agent may execute multiple roadmap days continuously end-to-end, verifying and committing each milestone cleanly (the earlier one-day-at-a-time pause limit is retired).
 - Before any ABDM-facing work, read the current live docs at https://docs.abdm.gov.in/ first. The v3 endpoints in this repo were verified against them on Dec 6, 2026; ABDM changes its specs.
 
 ## 2. Secrets
