@@ -238,7 +238,7 @@
           "Care Contexts - HIP Initiated Link"
         ],
         "summary": "Trigger HIP-Initiated Linking for Registered Care Contexts",
-        "description": "Initiates ABDM patient authentication to push care contexts directly to patient's ABHA.",
+        "description": "Initiates ABDM v3 HIP-initiated linking to push care contexts to a patient's ABHA address.",
         "operationId": "trigger_hip_link_api_v1_care_contexts_hip_link_post",
         "requestBody": {
           "content": {
@@ -380,23 +380,66 @@
         }
       }
     },
-    "/v0.5/care-contexts/discover": {
+    "/api/v3/hip/patient/care-context/discover": {
       "post": {
         "tags": [
-          "ABDM M2 - Care Context Discovery"
+          "ABDM v3 - Care Context Discovery"
         ],
-        "summary": "ABDM Inbound: Discover Care Contexts",
-        "description": "Invoked asynchronously by ABDM Gateway when a patient initiates discovery.",
-        "operationId": "care_contexts_discover_v0_5_care_contexts_discover_post",
+        "summary": "ABDM v3 Inbound: Discover Care Contexts",
+        "operationId": "care_contexts_discover_api_v3_hip_patient_care_context_discover_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
+            }
+          },
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CareContextDiscoverRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -420,23 +463,66 @@
         }
       }
     },
-    "/v0.5/links/link/init": {
+    "/api/v3/hip/link/care-context/init": {
       "post": {
         "tags": [
-          "ABDM M2 - Care Context Linking"
+          "ABDM v3 - Care Context Linking"
         ],
-        "summary": "ABDM Inbound: Initialize Care Context Linking",
-        "description": "Invoked by ABDM Gateway when patient clicks Link Records in PHR app.",
-        "operationId": "link_init_v0_5_links_link_init_post",
+        "summary": "ABDM v3 Inbound: Initialize Care Context Linking",
+        "operationId": "link_init_api_v3_hip_link_care_context_init_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
+            }
+          },
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LinkInitRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -460,23 +546,66 @@
         }
       }
     },
-    "/v0.5/links/link/confirm": {
+    "/api/v3/hip/link/care-context/confirm": {
       "post": {
         "tags": [
-          "ABDM M2 - Care Context Linking"
+          "ABDM v3 - Care Context Linking"
         ],
-        "summary": "ABDM Inbound: Confirm Care Context Linking with OTP",
-        "description": "Invoked by ABDM Gateway when patient inputs OTP.",
-        "operationId": "link_confirm_v0_5_links_link_confirm_post",
+        "summary": "ABDM v3 Inbound: Confirm Care Context Linking with OTP",
+        "operationId": "link_confirm_api_v3_hip_link_care_context_confirm_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
+            }
+          },
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LinkConfirmRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -500,25 +629,69 @@
         }
       }
     },
-    "/v0.5/users/auth/on-init": {
+    "/api/v3/hip/token/on-generate-token": {
       "post": {
         "tags": [
-          "ABDM M2 - HIP-Initiated Linking Callbacks"
+          "ABDM v3 - HIP Initiated Linking Callbacks"
         ],
-        "summary": "ABDM Inbound Callback: Auth On-Init",
-        "operationId": "users_auth_on_init_v0_5_users_auth_on_init_post",
+        "summary": "ABDM v3 Inbound: Link Token Generation Callback",
+        "operationId": "on_generate_token_api_v3_hip_token_on_generate_token_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
+            }
+          },
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserAuthOnInitCallback"
+                "$ref": "#/components/schemas/OnGenerateTokenCallback"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
-          "202": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -539,25 +712,69 @@
         }
       }
     },
-    "/v0.5/users/auth/on-confirm": {
+    "/api/v3/link/on_carecontext": {
       "post": {
         "tags": [
-          "ABDM M2 - HIP-Initiated Linking Callbacks"
+          "ABDM v3 - HIP Initiated Linking Callbacks"
         ],
-        "summary": "ABDM Inbound Callback: Auth On-Confirm",
-        "operationId": "users_auth_on_confirm_v0_5_users_auth_on_confirm_post",
+        "summary": "ABDM v3 Inbound: Care Context Linking Outcome Callback",
+        "operationId": "on_carecontext_api_v3_link_on_carecontext_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
+            }
+          },
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserAuthOnConfirmCallback"
+                "$ref": "#/components/schemas/OnCareContextCallback"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
-          "202": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -578,62 +795,66 @@
         }
       }
     },
-    "/v0.5/links/link/on-add-contexts": {
+    "/api/v3/consent/request/hip/notify": {
       "post": {
         "tags": [
-          "ABDM M2 - HIP-Initiated Linking Callbacks"
+          "ABDM v3 - Consent Notification"
         ],
-        "summary": "ABDM Inbound Callback: On-Add-Contexts",
-        "operationId": "links_on_add_contexts_v0_5_links_link_on_add_contexts_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddCareContextsOnAddCallback"
-              }
+        "summary": "ABDM v3 Inbound: Consent Notification",
+        "operationId": "consent_hip_notify_api_v3_consent_request_hip_notify_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
             }
           },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
                 }
-              }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
             }
           }
-        }
-      }
-    },
-    "/v0.5/consents/hip/notify": {
-      "post": {
-        "tags": [
-          "ABDM M2 - Consent Notification"
         ],
-        "summary": "ABDM Inbound: Consent Notification",
-        "description": "Invoked by ABDM Gateway when a patient grants, revokes, or expires a consent artefact.",
-        "operationId": "consents_hip_notify_v0_5_consents_hip_notify_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConsentHipNotifyRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -817,106 +1038,23 @@
         ],
         "title": "AbhaVerifyRequest"
       },
-      "AddCareContextsOnAddCallback": {
+      "CallbackErrorDetail": {
         "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp"
-          },
-          "acknowledgement": {
+          "code": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AddContextsAcknowledgement"
+                "type": "string"
               },
               {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorRepresentation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resp": {
-            "$ref": "#/components/schemas/GatewayResponseReference"
-          }
-        },
-        "type": "object",
-        "required": [
-          "requestId",
-          "timestamp",
-          "resp"
-        ],
-        "title": "AddCareContextsOnAddCallback"
-      },
-      "AddContextsAcknowledgement": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "SUCCESS or FAILURE"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "title": "AddContextsAcknowledgement"
-      },
-      "AuthOnConfirmDetail": {
-        "properties": {
-          "accessToken": {
-            "type": "string",
-            "title": "Accesstoken"
-          },
-          "validity": {
-            "anyOf": [
-              {
-                "type": "object"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Validity"
+            "title": "Code"
           },
-          "patient": {
-            "anyOf": [
-              {
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Patient"
-          }
-        },
-        "type": "object",
-        "required": [
-          "accessToken"
-        ],
-        "title": "AuthOnConfirmDetail"
-      },
-      "AuthOnInitDetail": {
-        "properties": {
-          "transactionId": {
-            "type": "string",
-            "title": "Transactionid"
-          },
-          "mode": {
+          "message": {
             "anyOf": [
               {
                 "type": "string"
@@ -925,25 +1063,28 @@
                 "type": "null"
               }
             ],
-            "title": "Mode"
-          },
-          "meta": {
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "title": "CallbackErrorDetail"
+      },
+      "CallbackResponseRef": {
+        "properties": {
+          "requestId": {
             "anyOf": [
               {
-                "type": "object"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Meta"
+            "title": "Requestid"
           }
         },
         "type": "object",
-        "required": [
-          "transactionId"
-        ],
-        "title": "AuthOnInitDetail"
+        "title": "CallbackResponseRef"
       },
       "CanonicalDiagnosticReportPayload": {
         "properties": {
@@ -1015,18 +1156,6 @@
       },
       "CareContextDiscoverRequest": {
         "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid",
-            "description": "Unique UUID for this discovery request"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp",
-            "description": "ISO UTC timestamp"
-          },
           "transactionId": {
             "type": "string",
             "format": "uuid",
@@ -1035,23 +1164,10 @@
           },
           "patient": {
             "$ref": "#/components/schemas/PatientDiscoveryQuery"
-          },
-          "hipId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hipid"
           }
         },
         "type": "object",
         "required": [
-          "requestId",
-          "timestamp",
           "transactionId",
           "patient"
         ],
@@ -1062,7 +1178,18 @@
           "referenceNumber": {
             "type": "string",
             "title": "Referencenumber",
-            "description": "Care context reference (e.g. study UID)"
+            "description": "Care context reference number"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
           }
         },
         "type": "object",
@@ -1159,7 +1286,7 @@
               }
             ],
             "title": "Schemaversion",
-            "default": "v1"
+            "default": "v3"
           },
           "consentId": {
             "type": "string",
@@ -1213,7 +1340,17 @@
           "consentManager": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ConsentEntityRef"
+                "$ref": "#/components/schemas/ConsentManagerRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requester": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConsentRequester"
               },
               {
                 "type": "null"
@@ -1256,6 +1393,17 @@
               }
             ],
             "title": "Name"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
           }
         },
         "type": "object",
@@ -1287,34 +1435,35 @@
       },
       "ConsentHipNotifyRequest": {
         "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp"
-          },
           "notification": {
             "$ref": "#/components/schemas/ConsentNotificationBody"
           }
         },
         "type": "object",
         "required": [
-          "requestId",
-          "timestamp",
           "notification"
         ],
         "title": "ConsentHipNotifyRequest"
+      },
+      "ConsentManagerRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ConsentManagerRef"
       },
       "ConsentNotificationBody": {
         "properties": {
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "GRANTED, REVOKED, or EXPIRED"
+            "description": "GRANTED, EXPIRED, DENIED, REQUESTED, or REVOKED"
           },
           "consentId": {
             "type": "string",
@@ -1340,6 +1489,17 @@
               }
             ],
             "title": "Signature"
+          },
+          "grantAcknowledgement": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grantacknowledgement"
           }
         },
         "type": "object",
@@ -1425,23 +1585,57 @@
         ],
         "title": "ConsentPurpose"
       },
-      "ErrorRepresentation": {
+      "ConsentRequester": {
         "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code"
-          },
-          "message": {
+          "name": {
             "type": "string",
-            "title": "Message"
+            "title": "Name"
+          },
+          "identifier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConsentRequesterIdentifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
-          "code",
-          "message"
+          "name"
         ],
-        "title": "ErrorRepresentation"
+        "title": "ConsentRequester"
+      },
+      "ConsentRequesterIdentifier": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "type"
+        ],
+        "title": "ConsentRequesterIdentifier"
       },
       "ErrorResponse": {
         "properties": {
@@ -1510,21 +1704,6 @@
         ],
         "title": "FacilityInfo"
       },
-      "GatewayResponseReference": {
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid",
-            "description": "The requestId of the incoming request"
-          }
-        },
-        "type": "object",
-        "required": [
-          "requestId"
-        ],
-        "title": "GatewayResponseReference"
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1542,18 +1721,45 @@
         "properties": {
           "abha_address": {
             "type": "string",
+            "minLength": 1,
             "title": "Abha Address",
             "description": "Verified patient ABHA address"
           },
+          "abha_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abha Number",
+            "description": "Optional 14-digit ABHA number"
+          },
           "local_patient_id": {
             "type": "string",
+            "minLength": 1,
             "title": "Local Patient Id",
-            "description": "Local patient ID in MistiqRad/iMagic Neo"
+            "description": "Local patient ID in HIP"
           },
           "patient_name": {
             "type": "string",
+            "minLength": 1,
             "title": "Patient Name",
             "default": "Medtatvaa Patient"
+          },
+          "gender": {
+            "type": "string",
+            "pattern": "^[MFODTU]$",
+            "title": "Gender",
+            "description": "Gender code: M, F, O, D, T, or U"
+          },
+          "year_of_birth": {
+            "type": "integer",
+            "minimum": 1900.0,
+            "title": "Year Of Birth",
+            "description": "4-digit birth year from 1900 to current year"
           },
           "care_context_references": {
             "items": {
@@ -1562,19 +1768,15 @@
             "type": "array",
             "minItems": 1,
             "title": "Care Context References",
-            "description": "Study references to link"
-          },
-          "auth_mode": {
-            "type": "string",
-            "title": "Auth Mode",
-            "description": "MOBILE_OTP or DEMOGRAPHICS",
-            "default": "DEMOGRAPHICS"
+            "description": "Care context references to link"
           }
         },
         "type": "object",
         "required": [
           "abha_address",
           "local_patient_id",
+          "gender",
+          "year_of_birth",
           "care_context_references"
         ],
         "title": "HipLinkTriggerRequest"
@@ -1584,7 +1786,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "e.g. MOBILE, MR, NDHM_HEALTH_NUMBER"
+            "description": "e.g. MR, MOBILE, ABHA_NUMBER, ABHA_ADDRESS, EMAIL"
           },
           "value": {
             "type": "string",
@@ -1601,26 +1803,12 @@
       },
       "LinkConfirmRequest": {
         "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid",
-            "description": "Unique UUID for this confirm request"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp",
-            "description": "ISO UTC timestamp"
-          },
           "confirmation": {
             "$ref": "#/components/schemas/LinkConfirmationQuery"
           }
         },
         "type": "object",
         "required": [
-          "requestId",
-          "timestamp",
           "confirmation"
         ],
         "title": "LinkConfirmRequest"
@@ -1630,12 +1818,19 @@
           "linkRefNumber": {
             "type": "string",
             "title": "Linkrefnumber",
-            "description": "The link reference number provided during init"
+            "description": "Link reference number issued during init"
           },
           "token": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Token",
-            "description": "User-entered OTP token"
+            "description": "6-digit OTP token"
           }
         },
         "type": "object",
@@ -1647,23 +1842,16 @@
       },
       "LinkInitRequest": {
         "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid",
-            "description": "Unique UUID for this init request"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp",
-            "description": "ISO UTC timestamp"
-          },
           "transactionId": {
             "type": "string",
             "format": "uuid",
             "title": "Transactionid",
             "description": "Transaction ID across the linking session"
+          },
+          "abhaAddress": {
+            "type": "string",
+            "title": "Abhaaddress",
+            "description": "Patient ABHA Address"
           },
           "patient": {
             "$ref": "#/components/schemas/PatientLinkInitQuery"
@@ -1671,12 +1859,149 @@
         },
         "type": "object",
         "required": [
-          "requestId",
-          "timestamp",
           "transactionId",
+          "abhaAddress",
           "patient"
         ],
         "title": "LinkInitRequest"
+      },
+      "OnCareContextCallback": {
+        "properties": {
+          "abhaAddress": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abhaaddress"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackResponseRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackResponseRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "OnCareContextCallback"
+      },
+      "OnGenerateTokenCallback": {
+        "properties": {
+          "abhaAddress": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abhaaddress"
+          },
+          "linkToken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linktoken"
+          },
+          "requestId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestid"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackResponseRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackResponseRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallbackErrorDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "OnGenerateTokenCallback"
       },
       "PatientCreateRequest": {
         "properties": {
@@ -1769,7 +2094,7 @@
           "id": {
             "type": "string",
             "title": "Id",
-            "description": "Patient ABHA Address, e.g. aditya@abdm"
+            "description": "Patient ABHA Address, e.g. aditya@sbx"
           },
           "verifiedIdentifiers": {
             "items": {
@@ -1827,15 +2152,21 @@
       },
       "PatientLinkInitQuery": {
         "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id",
-            "description": "Patient ABHA Address, e.g. aditya@sbx"
-          },
           "referenceNumber": {
             "type": "string",
             "title": "Referencenumber",
             "description": "Local patient reference ID in Medtatvaa"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
           },
           "careContexts": {
             "items": {
@@ -1844,11 +2175,32 @@
             "type": "array",
             "minItems": 1,
             "title": "Carecontexts"
+          },
+          "hiType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hitype"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
           }
         },
         "type": "object",
         "required": [
-          "id",
           "referenceNumber",
           "careContexts"
         ],
@@ -2134,94 +2486,6 @@
           "created_at"
         ],
         "title": "TransactionStatusResponse"
-      },
-      "UserAuthOnConfirmCallback": {
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp"
-          },
-          "auth": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AuthOnConfirmDetail"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorRepresentation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resp": {
-            "$ref": "#/components/schemas/GatewayResponseReference"
-          }
-        },
-        "type": "object",
-        "required": [
-          "requestId",
-          "timestamp",
-          "resp"
-        ],
-        "title": "UserAuthOnConfirmCallback"
-      },
-      "UserAuthOnInitCallback": {
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Requestid"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Timestamp"
-          },
-          "auth": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AuthOnInitDetail"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorRepresentation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resp": {
-            "$ref": "#/components/schemas/GatewayResponseReference"
-          }
-        },
-        "type": "object",
-        "required": [
-          "requestId",
-          "timestamp",
-          "resp"
-        ],
-        "title": "UserAuthOnInitCallback"
       },
       "ValidationError": {
         "properties": {

@@ -22,9 +22,11 @@ class Settings(BaseSettings):
     ABDM_CLIENT_SECRET: Optional[str] = "mock_client_secret"
     ABDM_CALLBACK_BASE_URL: Optional[str] = "http://localhost:8000"
 
-    # Facility
+    # Facility / HIP
     DEFAULT_FACILITY_ID: str = "SBX-FACILITY-001"
     DEFAULT_FACILITY_NAME: str = "Demo Imaging Centre"
+    ABDM_HIP_ID: str = "SBX-FACILITY-001"
+    LINK_OTP_TEST_VALUE: Optional[str] = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

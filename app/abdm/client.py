@@ -1,93 +1,235 @@
-﻿# app/abdm/client.py
+# app/abdm/client.py
 import logging
 import uuid
-import httpx
 from datetime import datetime, timezone
 from typing import Any, Optional
+
+import httpx
+
+from app.abdm.session import AbdmSessionManager, session_manager
 from app.core.config import settings
-from app.core.exceptions import AbdmUnavailableException
-from app.abdm.session import session_manager, AbdmSessionManager
 
 logger = logging.getLogger(__name__)
 
 
+def _utc_timestamp_ms() -> str:
+    now = datetime.now(timezone.utc)
+    ms = now.microsecond // 1000
+    return now.strftime("%Y-%m-%dT%H:%M:%S") + f".{ms:03d}Z"
+
+
+def _strip_top_level_meta(payload: dict[str, Any]) -> dict[str, Any]:
+    cleaned = dict(payload)
+    cleaned.pop("requestId", None)
+    cleaned.pop("timestamp", None)
+    # ABDM treats absent optional fields differently from explicit nulls: drop top-level None values.
+    return {k: v for k, v in cleaned.items() if v is not None}
+
+
 class AbdmClient:
     """
-    HTTP client for all outbound ABDM Gateway communication.
-    Automatically handles bearer token injection and standard ABDM headers.
+    HTTP client for all outbound ABDM v3 Gateway communication.
+    Automatically handles bearer token injection, standard ABDM v3 headers,
+    401 cache-clear retry, and safe error responses.
     """
+
     def __init__(self, session_mgr: Optional[AbdmSessionManager] = None):
         self.session_manager = session_mgr or session_manager
         self.base_url = settings.ABDM_BASE_URL.rstrip("/")
 
-    def _generate_standard_headers(self, token: str, request_id: Optional[str] = None) -> dict[str, str]:
-        """Generates standard mandatory ABDM headers."""
-        return {
+    def _build_headers(
+        self,
+        token: str,
+        request_id: str,
+        include_hip_id: bool = False,
+        link_token: Optional[str] = None,
+    ) -> dict[str, str]:
+        headers: dict[str, str] = {
             "Authorization": f"Bearer {token}",
+            "REQUEST-ID": request_id,
+            "TIMESTAMP": _utc_timestamp_ms(),
             "X-CM-ID": settings.ABDM_CM_ID,
             "Content-Type": "application/json",
-            "REQUEST-ID": request_id or str(uuid.uuid4()),
-            "TIMESTAMP": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         }
+        if include_hip_id:
+            headers["X-HIP-ID"] = settings.ABDM_HIP_ID
+        if link_token is not None:
+            headers["X-LINK-TOKEN"] = link_token
+        return headers
 
-    async def post(self, endpoint: str, payload: dict[str, Any], request_id: Optional[str] = None) -> httpx.Response:
-        """
-        Executes an authenticated POST request against the ABDM Gateway.
-        """
-        token = await self.session_manager.get_valid_token()
-        headers = self._generate_standard_headers(token=token, request_id=request_id)
-        endpoint = endpoint if endpoint.startswith("/") else f"/{endpoint}"
-        url = f"{self.base_url}{endpoint}"
+    async def request_json(
+        self,
+        method: str,
+        endpoint: str,
+        payload: dict[str, Any],
+        include_hip_id: bool = False,
+        link_token: Optional[str] = None,
+        expected_status: Optional[int] = None,
+        request_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        req_id = request_id or str(uuid.uuid4())
+        sanitized_payload = _strip_top_level_meta(payload)
+        path = endpoint if endpoint.startswith("/") else f"/{endpoint}"
+        url = f"{self.base_url}{path}"
 
         try:
+            token = await self.session_manager.get_valid_token()
+            headers = self._build_headers(
+                token=token,
+                request_id=req_id,
+                include_hip_id=include_hip_id,
+                link_token=link_token,
+            )
+
             async with httpx.AsyncClient(timeout=15.0) as client:
-                response = await client.post(url, json=payload, headers=headers)
+                response = await client.request(
+                    method=method.upper(),
+                    url=url,
+                    json=sanitized_payload,
+                    headers=headers,
+                )
 
             if response.status_code == 401:
                 self.session_manager.clear_cache()
                 fresh_token = await self.session_manager.get_valid_token()
-                headers = self._generate_standard_headers(token=fresh_token, request_id=request_id)
+                retry_headers = self._build_headers(
+                    token=fresh_token,
+                    request_id=req_id,
+                    include_hip_id=include_hip_id,
+                    link_token=link_token,
+                )
                 async with httpx.AsyncClient(timeout=15.0) as client:
-                    response = await client.post(url, json=payload, headers=headers)
+                    response = await client.request(
+                        method=method.upper(),
+                        url=url,
+                        json=sanitized_payload,
+                        headers=retry_headers,
+                    )
 
-            return response
+            status = response.status_code
+            if status == 503:
+                snippet = (response.text or "")[:300]
+                logger.warning(
+                    "ABDM v3 %s %s returned 503 (request_id=%s): %s",
+                    method.upper(),
+                    path,
+                    req_id,
+                    snippet,
+                )
+                return {
+                    "status_code": 503,
+                    "error": f"ABDM gateway returned HTTP 503: {snippet}",
+                    "request_id": req_id,
+                }
 
-        except httpx.RequestError as exc:
-            raise AbdmUnavailableException(f"Network error communicating with ABDM Gateway: {str(exc)}")
+            is_ok = (status == expected_status) if expected_status is not None else (200 <= status < 300)
+            if not is_ok:
+                snippet = (response.text or "")[:300]
+                logger.warning(
+                    "ABDM v3 %s %s unexpected status %s (request_id=%s): %s",
+                    method.upper(),
+                    path,
+                    status,
+                    req_id,
+                    snippet,
+                )
 
-    async def _safe_post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Helper for asynchronous ABDM calls with graceful offline handling."""
-        request_id = str(payload.get("requestId")) if payload.get("requestId") else None
-        try:
-            response = await self.post(endpoint=endpoint, payload=payload, request_id=request_id)
+            body: Any = {}
+            if response.content:
+                try:
+                    body = response.json()
+                except Exception:
+                    body = {"raw": response.text[:300]}
+
             return {
-                "status_code": response.status_code,
-                "body": response.json() if response.content else {}
+                "status_code": status,
+                "body": body,
+                "request_id": req_id,
             }
+
         except Exception as exc:
-            logger.warning(f"Unable to dispatch {endpoint} to ABDM Gateway: {exc}")
-            return {"status_code": 503, "error": str(exc), "mocked_acknowledged": True}
+            logger.warning(
+                "ABDM v3 %s %s failed (request_id=%s, err_type=%s): %s",
+                method.upper(),
+                path,
+                req_id,
+                type(exc).__name__,
+                str(exc)[:300],
+            )
+            return {
+                "status_code": 503,
+                "error": str(exc),
+                "request_id": req_id,
+            }
 
     async def post_on_discover(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/care-contexts/on-discover", payload)
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/user-initiated-linking/v3/patient/care-context/on-discover",
+            payload=payload,
+            include_hip_id=False,
+        )
 
     async def post_on_link_init(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/links/link/on-init", payload)
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/user-initiated-linking/v3/link/care-context/on-init",
+            payload=payload,
+            include_hip_id=False,
+        )
 
     async def post_on_link_confirm(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/links/link/on-confirm", payload)
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/user-initiated-linking/v3/link/care-context/on-confirm",
+            payload=payload,
+            include_hip_id=False,
+        )
 
-    async def post_users_auth_init(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/users/auth/init", payload)
+    async def generate_link_token(
+        self,
+        payload: dict[str, Any],
+        request_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/v3/token/generate-token",
+            payload=payload,
+            include_hip_id=True,
+            request_id=request_id,
+        )
 
-    async def post_users_auth_confirm(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/users/auth/confirm", payload)
-
-    async def post_add_contexts(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/links/link/add-contexts", payload)
+    async def link_care_contexts(
+        self,
+        payload: dict[str, Any],
+        link_token: str,
+        request_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/hip/v3/link/carecontext",
+            payload=payload,
+            include_hip_id=True,
+            link_token=link_token,
+            request_id=request_id,
+        )
 
     async def post_consent_on_notify(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self._safe_post("/v0.5/consents/hip/on-notify", payload)
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/consent/v3/request/hip/on-notify",
+            payload=payload,
+            include_hip_id=False,
+        )
+
+    async def update_bridge_url(self, url: str) -> dict[str, Any]:
+        return await self.request_json(
+            method="PATCH",
+            endpoint="/api/hiecm/gateway/v3/bridge/url",
+            payload={"url": url},
+            include_hip_id=False,
+            expected_status=202,
+        )
 
 
 # Global client singleton

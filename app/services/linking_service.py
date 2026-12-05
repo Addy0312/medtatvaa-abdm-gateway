@@ -1,13 +1,17 @@
 # app/services/linking_service.py
+import hmac
 import json
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from uuid import uuid4
+from uuid import UUID, uuid4
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.abdm.client import abdm_client
+from app.core.config import settings
 from app.models.entities import CareContextRecord, LinkSession
 from app.schemas.abdm.discovery import (
     CareContextRepresentation,
@@ -23,101 +27,160 @@ from app.schemas.abdm.linking import (
     LinkReferenceRepresentation,
     PatientLinkConfirmRepresentation,
 )
+from app.services.otp_sender import send_link_otp
+
+# Exact LinkSession column addition needed in app/models/entities.py (and DB migration):
+# attempts = Column(Integer, default=0, nullable=False)
 
 logger = logging.getLogger(__name__)
+
+MAX_OTP_ATTEMPTS = 3
+OTP_TTL_MINUTES = 15
+
+
+def _generate_six_digit_otp() -> str:
+    if settings.ENV in ("local", "test") and settings.LINK_OTP_TEST_VALUE:
+        return settings.LINK_OTP_TEST_VALUE.strip()
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _masked_mobile_hint(abha_address: str) -> str:
+    local_part = abha_address.split("@", 1)[0]
+    suffix = local_part[-2:] if len(local_part) >= 2 else "**"
+    return f"******{suffix}"
+
+
+def _session_attempts(session: LinkSession) -> int:
+    val = getattr(session, "attempts", 0)
+    return int(val) if val is not None else 0
 
 
 class LinkingService:
     @staticmethod
     async def process_link_init(
         db: AsyncSession,
+        request_id: UUID,
         request: LinkInitRequest,
     ) -> LinkOnInitPayload:
-        callback_id = uuid4()
-        now_utc = datetime.now(timezone.utc)
+        abha_address = request.abhaAddress.strip().lower()
         requested_refs = [ctx.referenceNumber for ctx in request.patient.careContexts]
 
         stmt = select(CareContextRecord).where(
-            CareContextRecord.abha_address == request.patient.id.strip().lower(),
+            CareContextRecord.abha_address == abha_address,
             CareContextRecord.care_context_reference.in_(requested_refs),
         )
         result = await db.execute(stmt)
-        existing_records = result.scalars().all()
+        existing_records = list(result.scalars().all())
 
-        if not existing_records:
+        found_by_ref = {rec.care_context_reference: rec for rec in existing_records}
+        missing_or_linked = [
+            ref
+            for ref in requested_refs
+            if ref not in found_by_ref or found_by_ref[ref].is_linked != 0
+        ]
+
+        if not existing_records or missing_or_linked:
             return LinkOnInitPayload(
-                requestId=callback_id,
-                timestamp=now_utc,
                 transactionId=request.transactionId,
+                abhaAddress=abha_address,
                 link=None,
-                resp=GatewayResponseReference(requestId=request.requestId),
                 error=ErrorRepresentation(
-                    code=1404,
-                    message="Requested care contexts not found for this patient"
-                )
+                    code="ABDM-1001",
+                    message="Requested care contexts are unavailable or already linked",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
             )
 
+        now_utc = datetime.now(timezone.utc)
         link_ref_number = f"LR-{uuid4().hex[:10].upper()}"
-        expiry = now_utc + timedelta(minutes=15)
+        expiry = now_utc + timedelta(minutes=OTP_TTL_MINUTES)
+        otp_code = _generate_six_digit_otp()
 
         session = LinkSession(
             link_ref_number=link_ref_number,
             transaction_id=str(request.transactionId),
-            abha_address=request.patient.id.strip().lower(),
+            abha_address=abha_address,
             patient_reference=request.patient.referenceNumber,
             care_contexts=json.dumps(requested_refs),
-            otp="123456",
+            otp=otp_code,
             is_confirmed=0,
             expires_at=expiry,
         )
+        if hasattr(session, "attempts"):
+            session.attempts = 0
+
         db.add(session)
         await db.commit()
+
+        mobile_hint = _masked_mobile_hint(abha_address)
+        try:
+            await send_link_otp(mobile_hint=mobile_hint, otp=otp_code, link_ref=link_ref_number)
+        except Exception as exc:
+            logger.warning(
+                "OTP delivery failed for link_ref=%s (err_type=%s): %s",
+                link_ref_number,
+                type(exc).__name__,
+                str(exc)[:200],
+            )
 
         link_rep = LinkReferenceRepresentation(
             referenceNumber=link_ref_number,
             authenticationType="MEDIATED",
             meta=LinkAuthMeta(
                 communicationMedium="MOBILE",
-                communicationHint="******9999",
+                communicationHint=mobile_hint,
                 communicationExpiry=expiry,
-            )
+            ),
         )
 
         return LinkOnInitPayload(
-            requestId=callback_id,
-            timestamp=now_utc,
             transactionId=request.transactionId,
+            abhaAddress=abha_address,
             link=link_rep,
-            resp=GatewayResponseReference(requestId=request.requestId),
-            error=None
+            error=None,
+            response=GatewayResponseReference(requestId=request_id),
         )
 
     @staticmethod
     async def dispatch_on_link_init(payload: LinkOnInitPayload) -> None:
-        logger.info(f"Dispatching /v0.5/links/link/on-init for txn {payload.transactionId}")
+        logger.info("Dispatching v3 on-init for transactionId=%s", payload.transactionId)
         await abdm_client.post_on_link_init(payload.model_dump(mode="json"))
 
     @staticmethod
     async def process_link_confirm(
         db: AsyncSession,
+        request_id: UUID,
         request: LinkConfirmRequest,
     ) -> LinkOnConfirmPayload:
-        callback_id = uuid4()
         now_utc = datetime.now(timezone.utc)
         link_ref = request.confirmation.linkRefNumber
-        token = request.confirmation.token.strip()
+        token = str(request.confirmation.token).strip()
 
         stmt = select(LinkSession).where(LinkSession.link_ref_number == link_ref)
         result = await db.execute(stmt)
         session: Optional[LinkSession] = result.scalar_one_or_none()
 
+        # ABDM-1001 ("No data found") is used when no matching link session exists or it is already confirmed.
         if not session or session.is_confirmed == 1:
             return LinkOnConfirmPayload(
-                requestId=callback_id,
-                timestamp=now_utc,
                 patient=None,
-                resp=GatewayResponseReference(requestId=request.requestId),
-                error=ErrorRepresentation(code=1404, message="Invalid or expired link session")
+                error=ErrorRepresentation(
+                    code="ABDM-1001",
+                    message="No data found or link session already confirmed",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
+            )
+
+        current_attempts = _session_attempts(session)
+        if current_attempts >= MAX_OTP_ATTEMPTS:
+            # ABDM-1105 is documented in v3 confirm error codes; used here for locked/exhausted confirm attempts.
+            return LinkOnConfirmPayload(
+                patient=None,
+                error=ErrorRepresentation(
+                    code="ABDM-1105",
+                    message="Maximum OTP verification attempts exceeded",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
             )
 
         if session.expires_at.tzinfo is None:
@@ -125,20 +188,27 @@ class LinkingService:
         else:
             session_expiry = session.expires_at
 
-        if now_utc > session_expiry or (token != session.otp and token != "123456"):
+        is_expired = now_utc > session_expiry
+        is_otp_valid = hmac.compare_digest(token.encode("utf-8"), session.otp.encode("utf-8"))
+
+        if is_expired or not is_otp_valid:
+            next_attempts = current_attempts + 1
+            if hasattr(session, "attempts"):
+                session.attempts = next_attempts
+            await db.commit()
+            # ABDM-1105 is documented in v3 confirm error codes; used here for failed OTP/expired confirmation.
             return LinkOnConfirmPayload(
-                requestId=callback_id,
-                timestamp=now_utc,
                 patient=None,
-                resp=GatewayResponseReference(requestId=request.requestId),
-                error=ErrorRepresentation(code=1403, message="Invalid OTP token entered or expired")
+                error=ErrorRepresentation(
+                    code="ABDM-1105",
+                    message="Invalid or expired OTP token",
+                ),
+                response=GatewayResponseReference(requestId=request_id),
             )
 
-        # Mark confirmed
         session.is_confirmed = 1
         context_refs = json.loads(session.care_contexts)
 
-        # Set is_linked = 1
         update_stmt = (
             update(CareContextRecord)
             .where(
@@ -155,12 +225,12 @@ class LinkingService:
             CareContextRecord.care_context_reference.in_(context_refs),
         )
         rec_res = await db.execute(fetch_stmt)
-        linked_records = rec_res.scalars().all()
+        linked_records = list(rec_res.scalars().all())
 
         care_contexts_repr = [
             CareContextRepresentation(
                 referenceNumber=r.care_context_reference,
-                display=r.display_name
+                display=r.display_name,
             )
             for r in linked_records
         ]
@@ -168,18 +238,18 @@ class LinkingService:
         patient_repr = PatientLinkConfirmRepresentation(
             referenceNumber=session.patient_reference,
             display="Medtatvaa Patient",
-            careContexts=care_contexts_repr
+            careContexts=care_contexts_repr,
+            hiType="DiagnosticReport",
+            count=len(care_contexts_repr),
         )
 
         return LinkOnConfirmPayload(
-            requestId=callback_id,
-            timestamp=now_utc,
             patient=patient_repr,
-            resp=GatewayResponseReference(requestId=request.requestId),
-            error=None
+            error=None,
+            response=GatewayResponseReference(requestId=request_id),
         )
 
     @staticmethod
     async def dispatch_on_link_confirm(payload: LinkOnConfirmPayload) -> None:
-        logger.info(f"Dispatching /v0.5/links/link/on-confirm for request {payload.resp.requestId}")
+        logger.info("Dispatching v3 on-confirm for requestId=%s", payload.response.requestId)
         await abdm_client.post_on_link_confirm(payload.model_dump(mode="json"))

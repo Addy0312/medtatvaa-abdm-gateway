@@ -1,0 +1,131 @@
+# app/api/v3/linking.py
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import AsyncSessionLocal, get_db
+from app.models.entities import GatewayTransaction, TransactionStatus
+from app.schemas.abdm.linking import LinkConfirmRequest, LinkInitRequest
+from app.services.linking_service import LinkingService
+
+router = APIRouter(tags=["ABDM v3 - Care Context Linking"])
+
+
+async def _handle_link_init_background(
+    request_id: UUID,
+    request_data: LinkInitRequest,
+) -> None:
+    async with AsyncSessionLocal() as db:
+        payload = await LinkingService.process_link_init(db, request_id, request_data)
+        await LinkingService.dispatch_on_link_init(payload)
+
+
+async def _handle_link_confirm_background(
+    request_id: UUID,
+    request_data: LinkConfirmRequest,
+) -> None:
+    async with AsyncSessionLocal() as db:
+        payload = await LinkingService.process_link_confirm(db, request_id, request_data)
+        await LinkingService.dispatch_on_link_confirm(payload)
+
+
+@router.post(
+    "/api/v3/hip/link/care-context/init",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="ABDM v3 Inbound: Initialize Care Context Linking",
+)
+async def link_init(
+    request: LinkInitRequest,
+    background_tasks: BackgroundTasks,
+    request_id: UUID = Header(..., alias="REQUEST-ID"),
+    timestamp: Optional[str] = Header(default=None, alias="TIMESTAMP"),
+    x_hip_id: Optional[str] = Header(default=None, alias="X-HIP-ID"),
+    db: AsyncSession = Depends(get_db),
+):
+    _ = (timestamp, x_hip_id)
+    req_id_str = str(request_id)
+    tx = GatewayTransaction(
+        operation_type="CARE_CONTEXT_LINK_INIT",
+        status=TransactionStatus.CREATED,
+        abdm_request_id=req_id_str,
+        idempotency_key=req_id_str,
+    )
+    db.add(tx)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing_tx = (
+            await db.execute(
+                select(GatewayTransaction).where(GatewayTransaction.idempotency_key == req_id_str)
+            )
+        ).scalar_one_or_none()
+        if existing_tx is None:
+            raise
+        if existing_tx.operation_type == "CARE_CONTEXT_LINK_INIT":
+            return {"status": "ACCEPTED"}
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "transaction_id": existing_tx.gateway_transaction_id,
+                "status": "FAILED_FINAL",
+                "error_code": "IDEMPOTENCY_OPERATION_CONFLICT",
+                "message": "Idempotency key already exists for a different operation type.",
+            },
+        )
+
+    background_tasks.add_task(_handle_link_init_background, request_id, request)
+    return {"status": "ACCEPTED"}
+
+
+@router.post(
+    "/api/v3/hip/link/care-context/confirm",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="ABDM v3 Inbound: Confirm Care Context Linking with OTP",
+)
+async def link_confirm(
+    request: LinkConfirmRequest,
+    background_tasks: BackgroundTasks,
+    request_id: UUID = Header(..., alias="REQUEST-ID"),
+    timestamp: Optional[str] = Header(default=None, alias="TIMESTAMP"),
+    x_hip_id: Optional[str] = Header(default=None, alias="X-HIP-ID"),
+    db: AsyncSession = Depends(get_db),
+):
+    _ = (timestamp, x_hip_id)
+    req_id_str = str(request_id)
+    tx = GatewayTransaction(
+        operation_type="CARE_CONTEXT_LINK_CONFIRM",
+        status=TransactionStatus.CREATED,
+        abdm_request_id=req_id_str,
+        idempotency_key=req_id_str,
+    )
+    db.add(tx)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing_tx = (
+            await db.execute(
+                select(GatewayTransaction).where(GatewayTransaction.idempotency_key == req_id_str)
+            )
+        ).scalar_one_or_none()
+        if existing_tx is None:
+            raise
+        if existing_tx.operation_type == "CARE_CONTEXT_LINK_CONFIRM":
+            return {"status": "ACCEPTED"}
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "transaction_id": existing_tx.gateway_transaction_id,
+                "status": "FAILED_FINAL",
+                "error_code": "IDEMPOTENCY_OPERATION_CONFLICT",
+                "message": "Idempotency key already exists for a different operation type.",
+            },
+        )
+
+    background_tasks.add_task(_handle_link_confirm_background, request_id, request)
+    return {"status": "ACCEPTED"}

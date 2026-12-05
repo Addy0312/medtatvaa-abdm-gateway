@@ -2,316 +2,429 @@
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from uuid import uuid4
-from sqlalchemy import select, update
+
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.abdm.client import abdm_client
-from app.core.config import settings
 from app.core.exceptions import AbhaInvalidException
-from app.models.entities import CareContextRecord, GatewayTransaction, LinkSession, TransactionStatus
+from app.models.entities import (
+    CareContextRecord,
+    GatewayTransaction,
+    LinkSession,
+    LinkToken,
+    TransactionStatus,
+)
 from app.schemas.abdm.hip_linking import (
-    AddCareContextsOnAddCallback,
-    AddCareContextsRequest,
-    AddContextItem,
-    AddContextPatient,
-    AddContextsLinkPayload,
-    AuthCredential,
-    AuthRequester,
-    UserAuthConfirmRequest,
-    UserAuthInitQuery,
-    UserAuthInitRequest,
-    UserAuthOnConfirmCallback,
-    UserAuthOnInitCallback,
+    GenerateTokenRequest,
+    HipLinkTriggerRequest,
+    LinkCareContextItem,
+    LinkCareContextPatient,
+    LinkCareContextRequest,
+    OnCareContextCallback,
+    OnGenerateTokenCallback,
 )
 
 logger = logging.getLogger(__name__)
 
+SUCCESS_CARECONTEXT_STATUS = "Successfully Linked care context"
+
+
+def _clean_error_code(raw_code: Optional[str | int]) -> Optional[str]:
+    if raw_code is None:
+        return None
+    text = str(raw_code).strip()
+    if ": " in text:
+        text = text.split(": ", 1)[0].strip()
+    return text or None
+
 
 class HipLinkingService:
     @staticmethod
-    async def initiate_hip_auth(
+    async def _fetch_unlinked_contexts(
         db: AsyncSession,
-        abha_address: str,
-        local_patient_id: str,
+        normalized_abha: str,
         care_context_refs: List[str],
-        auth_mode: str = "DEMOGRAPHICS",
-    ) -> str:
-        """
-        Step 1 of HIP-initiated linking:
-        Creates audit transaction + LinkSession, and calls ABDM /v0.5/users/auth/init.
-        Returns our internal gateway_transaction_id.
-        """
-        normalized_abha = abha_address.strip().lower()
-
-        # Verify target care contexts exist
+    ) -> List[CareContextRecord]:
         stmt = select(CareContextRecord).where(
             CareContextRecord.abha_address == normalized_abha,
             CareContextRecord.care_context_reference.in_(care_context_refs),
         )
-        records = (await db.execute(stmt)).scalars().all()
+        records = list((await db.execute(stmt)).scalars().all())
         if not records:
             raise AbhaInvalidException(
                 f"No care contexts found for ABHA '{normalized_abha}' matching {care_context_refs}"
             )
-
-        req_id = uuid4()
-        now_utc = datetime.now(timezone.utc)
-        hip_id = getattr(settings, "ABDM_HIP_ID", "MEDTATVAA_HIP_01")
-
-        # Audit transaction
-        tx = GatewayTransaction(
-            idempotency_key=f"hip-auth-{req_id}",
-            abdm_request_id=str(req_id),
-            operation_type="HIP_AUTH_INIT",
-            status=TransactionStatus.PENDING,
-        )
-        db.add(tx)
-
-        # Correlation session storing care contexts to be linked
-        session = LinkSession(
-            link_ref_number=str(req_id),
-            transaction_id=str(req_id),  # Will be updated with ABDM auth.transactionId in on-init
-            abha_address=normalized_abha,
-            patient_reference=local_patient_id,
-            care_contexts=json.dumps(care_context_refs),
-            otp="123456",
-            is_confirmed=0,
-            expires_at=now_utc + timedelta(minutes=15),
-            created_at=now_utc,
-        )
-        db.add(session)
-        await db.commit()
-        await db.refresh(tx)
-
-        # Dispatch outbound /v0.5/users/auth/init
-        payload = UserAuthInitRequest(
-            requestId=req_id,
-            timestamp=now_utc,
-            query=UserAuthInitQuery(
-                id=normalized_abha,
-                purpose="LINK",
-                authMode=auth_mode,
-                requester=AuthRequester(type="HIP", id=hip_id),
-            ),
-        )
-        await abdm_client.post_users_auth_init(payload.model_dump(mode="json"))
-
-        return tx.gateway_transaction_id
+        unlinked = [r for r in records if not r.is_linked]
+        if not unlinked:
+            raise AbhaInvalidException(
+                f"All requested care contexts for ABHA '{normalized_abha}' are already linked"
+            )
+        return unlinked
 
     @staticmethod
-    async def handle_auth_on_init(db: AsyncSession, callback: UserAuthOnInitCallback) -> None:
-        """
-        Handles ABDM callback POST /v0.5/users/auth/on-init.
-        Saves the ABDM auth transactionId for step 2 (auth/confirm).
-        """
-        orig_req_id = str(callback.resp.requestId)
-        tx = (
+    async def _get_valid_link_token(
+        db: AsyncSession,
+        normalized_abha: str,
+        now_utc: datetime,
+    ) -> Optional[LinkToken]:
+        token_row = (
             await db.execute(
-                select(GatewayTransaction).where(GatewayTransaction.abdm_request_id == orig_req_id)
+                select(LinkToken).where(LinkToken.abha_address == normalized_abha)
             )
         ).scalar_one_or_none()
-
-        if not tx:
-            logger.warning(f"on-init callback received for unknown requestId: {orig_req_id}")
-            return
-
-        if callback.error:
-            tx.status = TransactionStatus.FAILED_FINAL
-            tx.last_error_code = str(callback.error.code)
-            tx.last_provider_error = callback.error.message
-            await db.commit()
-            return
-
-        if callback.auth:
-            tx.abdm_transaction_id = callback.auth.transactionId
-            tx.status = TransactionStatus.COMPLETED
-
-            # Update LinkSession with ABDM's auth transactionId
-            session = (
-                await db.execute(
-                    select(LinkSession).where(LinkSession.link_ref_number == orig_req_id)
-                )
-            ).scalar_one_or_none()
-            if session:
-                session.transaction_id = callback.auth.transactionId
-
-            await db.commit()
-
-    @staticmethod
-    async def confirm_hip_auth(
-        db: AsyncSession,
-        abdm_transaction_id: str,
-        auth_code: Optional[str] = "123456",
-        demographic: Optional[dict] = None,
-    ) -> str:
-        """
-        Step 2 of HIP-initiated linking: Calls ABDM /v0.5/users/auth/confirm.
-        """
-        req_id = uuid4()
-        now_utc = datetime.now(timezone.utc)
-
-        tx = GatewayTransaction(
-            idempotency_key=f"hip-confirm-{req_id}",
-            abdm_request_id=str(req_id),
-            abdm_transaction_id=abdm_transaction_id,
-            operation_type="HIP_AUTH_CONFIRM",
-            status=TransactionStatus.PENDING,
-        )
-        db.add(tx)
-        await db.commit()
-        await db.refresh(tx)
-
-        payload = UserAuthConfirmRequest(
-            requestId=req_id,
-            timestamp=now_utc,
-            transactionId=abdm_transaction_id,
-            credential=AuthCredential(authCode=auth_code, demographic=demographic),
-        )
-        await abdm_client.post_users_auth_confirm(payload.model_dump(mode="json", exclude_none=True))
-
-        return tx.gateway_transaction_id
-
-    @staticmethod
-    async def handle_auth_on_confirm(db: AsyncSession, callback: UserAuthOnConfirmCallback) -> Optional[str]:
-        """
-        Handles ABDM callback POST /v0.5/users/auth/on-confirm.
-        Extracts the accessToken needed to push care contexts.
-        """
-        orig_req_id = str(callback.resp.requestId)
-        tx = (
-            await db.execute(
-                select(GatewayTransaction).where(GatewayTransaction.abdm_request_id == orig_req_id)
-            )
-        ).scalar_one_or_none()
-
-        if not tx:
-            logger.warning(f"on-confirm callback received for unknown requestId: {orig_req_id}")
+        if token_row is None:
             return None
-
-        if callback.error:
-            tx.status = TransactionStatus.FAILED_FINAL
-            tx.last_error_code = str(callback.error.code)
-            tx.last_provider_error = callback.error.message
-            await db.commit()
+        expires_at = token_row.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= now_utc:
             return None
-
-        if callback.auth and callback.auth.accessToken:
-            tx.status = TransactionStatus.COMPLETED
-            await db.commit()
-            return callback.auth.accessToken
-
-        return None
+        return token_row
 
     @staticmethod
-    async def add_care_contexts(
+    async def _dispatch_carecontext_link(
         db: AsyncSession,
-        access_token: str,
-        abha_address: str,
+        now_utc: datetime,
+        normalized_abha: str,
+        abha_number: Optional[str],
         local_patient_id: str,
         patient_display: str,
-        care_context_refs: List[str],
+        care_contexts: List[Tuple[str, str]],
+        link_token_value: str,
     ) -> str:
-        """
-        Step 3 of HIP-initiated linking: Pushes care contexts to ABDM /v0.5/links/link/add-contexts.
-        """
-        normalized_abha = abha_address.strip().lower()
-        stmt = select(CareContextRecord).where(
-            CareContextRecord.abha_address == normalized_abha,
-            CareContextRecord.care_context_reference.in_(care_context_refs),
-        )
-        records = (await db.execute(stmt)).scalars().all()
-
-        req_id = uuid4()
-        now_utc = datetime.now(timezone.utc)
-
+        req_id_str = str(uuid4())
         tx = GatewayTransaction(
-            idempotency_key=f"hip-add-ctx-{req_id}",
-            abdm_request_id=str(req_id),
-            operation_type="HIP_ADD_CONTEXTS",
+            idempotency_key=f"hip-link-cc-{req_id_str}",
+            abdm_request_id=req_id_str,
+            operation_type="HIP_LINK_CARECONTEXT",
             status=TransactionStatus.PENDING,
         )
         db.add(tx)
 
         session = LinkSession(
-            link_ref_number=str(req_id),
-            transaction_id=str(req_id),
+            link_ref_number=req_id_str,
+            transaction_id=req_id_str,
             abha_address=normalized_abha,
             patient_reference=local_patient_id,
-            care_contexts=json.dumps(care_context_refs),
-            otp="TOKEN_AUTH",
+            care_contexts=json.dumps(
+                {
+                    "refs": [ref for ref, _ in care_contexts],
+                    "items": [{"referenceNumber": ref, "display": disp} for ref, disp in care_contexts],
+                    "patient_display": patient_display,
+                    "abha_number": abha_number,
+                }
+            ),
+            otp="NA",
             is_confirmed=0,
-            expires_at=now_utc + timedelta(minutes=15),
+            expires_at=now_utc + timedelta(hours=24),
             created_at=now_utc,
         )
         db.add(session)
         await db.commit()
         await db.refresh(tx)
 
-        items = [
-            AddContextItem(referenceNumber=r.care_context_reference, display=r.display_name)
-            for r in records
-        ]
-
-        payload = AddCareContextsRequest(
-            requestId=req_id,
-            timestamp=now_utc,
-            link=AddContextsLinkPayload(
-                accessToken=access_token,
-                patient=AddContextPatient(
-                    referenceNumber=local_patient_id,
-                    display=patient_display,
-                    careContexts=items,
-                ),
+        outbound_payload = LinkCareContextRequest(
+            abhaNumber=abha_number,
+            abhaAddress=normalized_abha,
+            patient=LinkCareContextPatient(
+                referenceNumber=local_patient_id,
+                display=patient_display,
+                careContexts=[
+                    LinkCareContextItem(referenceNumber=ref, display=disp)
+                    for ref, disp in care_contexts
+                ],
+                hiType="DiagnosticReport",
+                count=len(care_contexts),
             ),
         )
-        await abdm_client.post_add_contexts(payload.model_dump(mode="json"))
+        result = await abdm_client.link_care_contexts(
+            payload=outbound_payload.model_dump(mode="json", exclude_none=True),
+            link_token=link_token_value,
+            request_id=req_id_str,
+        )
+        status_code = int(result.get("status_code", 503))
+        if status_code == 503 or "error" in result:
+            tx.status = TransactionStatus.FAILED_RETRYABLE
+            tx.last_error_code = "ABDM_503"
+            tx.last_provider_error = str(result.get("error", "HTTP 503"))[:500]
+            await db.commit()
+        elif not (200 <= status_code < 300):
+            body = result.get("body") if isinstance(result.get("body"), dict) else {}
+            err_obj = body.get("error") if isinstance(body.get("error"), dict) else {}
+            tx.status = TransactionStatus.FAILED_FINAL
+            tx.last_error_code = _clean_error_code(err_obj.get("code")) or f"HTTP_{status_code}"
+            tx.last_provider_error = str(err_obj.get("message") or body or status_code)[:500]
+            await db.commit()
 
         return tx.gateway_transaction_id
 
     @staticmethod
-    async def handle_on_add_contexts(db: AsyncSession, callback: AddCareContextsOnAddCallback) -> None:
+    async def initiate_hip_link(db: AsyncSession, request: HipLinkTriggerRequest) -> str:
         """
-        Handles ABDM callback POST /v0.5/links/link/on-add-contexts.
-        If status == SUCCESS, marks CareContextRecord.is_linked = 1.
+        Initiates ABDM v3 HIP-initiated linking:
+        1) Verifies unlinked care contexts exist for the ABHA address.
+        2) Reuses non-expired LinkToken if present and dispatches carecontext link directly;
+           otherwise pre-stores LinkSession + GatewayTransaction(HIP_TOKEN_GENERATE) and calls generate_link_token.
         """
-        orig_req_id = str(callback.resp.requestId)
+        normalized_abha = request.abha_address.strip().lower()
+        unlinked_records = await HipLinkingService._fetch_unlinked_contexts(
+            db=db,
+            normalized_abha=normalized_abha,
+            care_context_refs=request.care_context_references,
+        )
+        now_utc = datetime.now(timezone.utc)
+        context_pairs: List[Tuple[str, str]] = [
+            (r.care_context_reference, r.display_name) for r in unlinked_records
+        ]
+
+        existing_token = await HipLinkingService._get_valid_link_token(
+            db=db,
+            normalized_abha=normalized_abha,
+            now_utc=now_utc,
+        )
+        if existing_token is not None:
+            return await HipLinkingService._dispatch_carecontext_link(
+                db=db,
+                now_utc=now_utc,
+                normalized_abha=normalized_abha,
+                abha_number=request.abha_number,
+                local_patient_id=request.local_patient_id,
+                patient_display=request.patient_name,
+                care_contexts=context_pairs,
+                link_token_value=existing_token.link_token,
+            )
+
+        req_id_str = str(uuid4())
+        tx = GatewayTransaction(
+            idempotency_key=f"hip-token-gen-{req_id_str}",
+            abdm_request_id=req_id_str,
+            operation_type="HIP_TOKEN_GENERATE",
+            status=TransactionStatus.PENDING,
+        )
+        db.add(tx)
+
+        session = LinkSession(
+            link_ref_number=req_id_str,
+            transaction_id=req_id_str,
+            abha_address=normalized_abha,
+            patient_reference=request.local_patient_id,
+            care_contexts=json.dumps(
+                {
+                    "refs": [ref for ref, _ in context_pairs],
+                    "items": [{"referenceNumber": ref, "display": disp} for ref, disp in context_pairs],
+                    "patient_display": request.patient_name,
+                    "abha_number": request.abha_number,
+                }
+            ),
+            otp="NA",
+            is_confirmed=0,
+            expires_at=now_utc + timedelta(hours=24),
+            created_at=now_utc,
+        )
+        db.add(session)
+        await db.commit()
+        await db.refresh(tx)
+
+        outbound_payload = GenerateTokenRequest(
+            abhaNumber=request.abha_number,
+            abhaAddress=normalized_abha,
+            name=request.patient_name,
+            gender=request.gender,
+            yearOfBirth=request.year_of_birth,
+        )
+        result = await abdm_client.generate_link_token(
+            payload=outbound_payload.model_dump(mode="json", exclude_none=True),
+            request_id=req_id_str,
+        )
+        status_code = int(result.get("status_code", 503))
+        if status_code == 503 or "error" in result:
+            tx.status = TransactionStatus.FAILED_RETRYABLE
+            tx.last_error_code = "ABDM_503"
+            tx.last_provider_error = str(result.get("error", "HTTP 503"))[:500]
+            await db.commit()
+        elif not (200 <= status_code < 300):
+            body = result.get("body") if isinstance(result.get("body"), dict) else {}
+            err_obj = body.get("error") if isinstance(body.get("error"), dict) else {}
+            tx.status = TransactionStatus.FAILED_FINAL
+            tx.last_error_code = _clean_error_code(err_obj.get("code")) or f"HTTP_{status_code}"
+            tx.last_provider_error = str(err_obj.get("message") or body or status_code)[:500]
+            await db.commit()
+
+        return tx.gateway_transaction_id
+
+    @staticmethod
+    async def handle_on_generate_token(db: AsyncSession, callback: OnGenerateTokenCallback) -> None:
+        """
+        Handles ABDM callback POST /api/v3/hip/token/on-generate-token.
+        Stores linkToken (180 days) and dispatches link_care_contexts for pending session.
+        Never logs the token value.
+        """
+        corr_req_id = callback.correlation_request_id()
+        if not corr_req_id:
+            logger.warning("on-generate-token callback missing correlation requestId")
+            return
+
         tx = (
             await db.execute(
-                select(GatewayTransaction).where(GatewayTransaction.abdm_request_id == orig_req_id)
+                select(GatewayTransaction).where(GatewayTransaction.abdm_request_id == corr_req_id)
             )
         ).scalar_one_or_none()
+        if tx is None:
+            logger.warning("on-generate-token callback for unknown requestId=%s", corr_req_id)
+            return
+
+        if callback.error:
+            tx.status = TransactionStatus.FAILED_FINAL
+            tx.last_error_code = _clean_error_code(callback.error.code)
+            tx.last_provider_error = callback.error.message
+            await db.commit()
+            return
+
+        if not callback.linkToken:
+            tx.status = TransactionStatus.FAILED_FINAL
+            tx.last_error_code = "MISSING_LINK_TOKEN"
+            tx.last_provider_error = "Callback contained neither error nor linkToken"
+            await db.commit()
+            return
 
         session = (
             await db.execute(
-                select(LinkSession).where(LinkSession.link_ref_number == orig_req_id)
+                select(LinkSession).where(LinkSession.link_ref_number == corr_req_id)
             )
         ).scalar_one_or_none()
 
-        if callback.error or not callback.acknowledgement or callback.acknowledgement.status != "SUCCESS":
-            if tx:
-                tx.status = TransactionStatus.FAILED_FINAL
-                if callback.error:
-                    tx.last_error_code = str(callback.error.code)
-                    tx.last_provider_error = callback.error.message
-                await db.commit()
+        target_abha = (callback.abhaAddress or (session.abha_address if session else "")).strip().lower()
+        if not target_abha:
+            logger.warning("on-generate-token callback missing abhaAddress for requestId=%s", corr_req_id)
             return
 
-        # Mark session confirmed and care contexts linked
-        if session:
-            session.is_confirmed = 1
-            refs = json.loads(session.care_contexts)
+        now_utc = datetime.now(timezone.utc)
+        expires_at = now_utc + timedelta(days=180)
+
+        existing_token = (
             await db.execute(
-                update(CareContextRecord)
-                .where(
-                    CareContextRecord.abha_address == session.abha_address,
-                    CareContextRecord.care_context_reference.in_(refs),
+                select(LinkToken).where(LinkToken.abha_address == target_abha)
+            )
+        ).scalar_one_or_none()
+        if existing_token is not None:
+            existing_token.link_token = callback.linkToken
+            existing_token.expires_at = expires_at
+        else:
+            db.add(
+                LinkToken(
+                    abha_address=target_abha,
+                    link_token=callback.linkToken,
+                    expires_at=expires_at,
+                    created_at=now_utc,
                 )
-                .values(is_linked=1)
             )
 
-        if tx:
-            tx.status = TransactionStatus.LINKED
+        tx.status = TransactionStatus.COMPLETED
+        await db.commit()
+        logger.info("Stored linkToken for abha_address=%s (requestId=%s)", target_abha, corr_req_id)
 
+        if session is not None:
+            raw_ctx = json.loads(session.care_contexts)
+            if isinstance(raw_ctx, dict):
+                items_raw = raw_ctx.get("items") or []
+                context_pairs = [
+                    (item["referenceNumber"], item["display"])
+                    for item in items_raw
+                    if "referenceNumber" in item and "display" in item
+                ]
+                patient_display = raw_ctx.get("patient_display") or session.patient_reference
+                abha_number = raw_ctx.get("abha_number")
+            else:
+                refs = list(raw_ctx)
+                rows = list(
+                    (
+                        await db.execute(
+                            select(CareContextRecord).where(
+                                CareContextRecord.abha_address == target_abha,
+                                CareContextRecord.care_context_reference.in_(refs),
+                            )
+                        )
+                    ).scalars().all()
+                )
+                context_pairs = [(r.care_context_reference, r.display_name) for r in rows]
+                patient_display = session.patient_reference
+                abha_number = None
+
+            if context_pairs:
+                await HipLinkingService._dispatch_carecontext_link(
+                    db=db,
+                    now_utc=now_utc,
+                    normalized_abha=target_abha,
+                    abha_number=abha_number,
+                    local_patient_id=session.patient_reference,
+                    patient_display=patient_display,
+                    care_contexts=context_pairs,
+                    link_token_value=callback.linkToken,
+                )
+
+    @staticmethod
+    async def handle_on_carecontext(db: AsyncSession, callback: OnCareContextCallback) -> None:
+        """
+        Handles ABDM callback POST /api/v3/link/on_carecontext.
+        Idempotent on LINKED transaction. Marks care contexts is_linked=1 only on exact success status without error.
+        Deletes stored LinkToken on ABDM-1038.
+        """
+        corr_req_id = callback.correlation_request_id()
+        if not corr_req_id:
+            logger.warning("on_carecontext callback missing correlation requestId")
+            return
+
+        tx = (
+            await db.execute(
+                select(GatewayTransaction).where(GatewayTransaction.abdm_request_id == corr_req_id)
+            )
+        ).scalar_one_or_none()
+        if tx is None:
+            logger.warning("on_carecontext callback for unknown requestId=%s", corr_req_id)
+            return
+
+        if tx.status == TransactionStatus.LINKED:
+            return
+
+        session = (
+            await db.execute(
+                select(LinkSession).where(LinkSession.link_ref_number == corr_req_id)
+            )
+        ).scalar_one_or_none()
+
+        is_success = callback.status == SUCCESS_CARECONTEXT_STATUS and callback.error is None
+        if not is_success:
+            err_code = _clean_error_code(callback.error.code if callback.error else None) or "LINK_FAILED"
+            tx.status = TransactionStatus.FAILED_FINAL
+            tx.last_error_code = err_code
+            tx.last_provider_error = (
+                callback.error.message if callback.error and callback.error.message else (callback.status or "Failed to link care context")
+            )
+            if err_code == "ABDM-1038":
+                target_abha = (
+                    (callback.abhaAddress or (session.abha_address if session else "")).strip().lower()
+                )
+                if target_abha:
+                    await db.execute(delete(LinkToken).where(LinkToken.abha_address == target_abha))
+            await db.commit()
+            return
+
+        if session is not None:
+            session.is_confirmed = 1
+            raw_ctx = json.loads(session.care_contexts)
+            refs = raw_ctx["refs"] if isinstance(raw_ctx, dict) else list(raw_ctx)
+            if refs:
+                await db.execute(
+                    update(CareContextRecord)
+                    .where(
+                        CareContextRecord.abha_address == session.abha_address,
+                        CareContextRecord.care_context_reference.in_(refs),
+                    )
+                    .values(is_linked=1)
+                )
+
+        tx.status = TransactionStatus.LINKED
         await db.commit()

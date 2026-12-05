@@ -1,14 +1,20 @@
 # tests/integration/test_m2_linking.py
-import pytest
+from datetime import datetime, timedelta, timezone
+from typing import AsyncGenerator
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
-from datetime import datetime, timezone
-from httpx import AsyncClient, ASGITransport
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.main import app
-from app.core.database import AsyncSessionLocal
-from app.models.entities import CareContextRecord, LinkSession
+import pytest
+import pytest_asyncio
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.api.v3.linking import router as linking_router
+from app.core.config import settings
+from app.core.database import Base, get_db
+from app.models.entities import CareContextRecord, GatewayTransaction, LinkSession, TransactionStatus
 from app.schemas.abdm.linking import (
     CareContextRef,
     LinkConfirmRequest,
@@ -19,111 +25,201 @@ from app.schemas.abdm.linking import (
 from app.services.linking_service import LinkingService
 
 
-@pytest.fixture
-async def client():
+def _v3_headers(request_id: str | None = None) -> dict[str, str]:
+    return {
+        "REQUEST-ID": request_id or str(uuid4()),
+        "TIMESTAMP": "2026-12-05T10:00:00.000Z",
+        "X-HIP-ID": "SBX-FACILITY-001",
+    }
+
+
+def _init_body(abha_address: str = "aditya@sbx", ref_num: str = "PAT-101", cc_ref: str = "STUDY-USG-001") -> dict:
+    return {
+        "transactionId": str(uuid4()),
+        "abhaAddress": abha_address,
+        "patient": {
+            "referenceNumber": ref_num,
+            "display": "Aditya",
+            "careContexts": [{"referenceNumber": cc_ref, "display": "USG"}],
+            "hiType": "DiagnosticReport",
+            "count": 1,
+        },
+    }
+
+
+def _confirm_body(link_ref: str = "LR-SAMPLE123", token: int | str = 123456) -> dict:
+    return {
+        "confirmation": {
+            "linkRefNumber": link_ref,
+            "token": token,
+        }
+    }
+
+
+@pytest_asyncio.fixture
+async def isolated_linking_db() -> AsyncGenerator[tuple[AsyncSession, async_sessionmaker[AsyncSession]], None]:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", future=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(
+        bind=engine,
+        autocommit=False,
+        autoflush=False,
+        expire_on_commit=False,
+        class_=AsyncSession,
+    )
+    async with session_factory() as session:
+        yield session, session_factory
+
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def db_session(isolated_linking_db) -> AsyncGenerator[AsyncSession, None]:
+    session, _ = isolated_linking_db
+    yield session
+
+
+@pytest_asyncio.fixture
+async def linking_client(isolated_linking_db) -> AsyncGenerator[AsyncClient, None]:
+    _, session_factory = isolated_linking_db
+    app = FastAPI()
+    app.include_router(linking_router)
+
+    async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         yield ac
 
 
-@pytest.fixture
-async def db_session():
-    async with AsyncSessionLocal() as session:
-        yield session
+@pytest.mark.asyncio
+async def test_inbound_link_init_and_confirm_headers_and_idempotency(
+    linking_client: AsyncClient,
+    db_session: AsyncSession,
+):
+    assert (await linking_client.post("/api/v3/hip/link/care-context/init", json=_init_body())).status_code == 422
+    assert (
+        await linking_client.post(
+            "/api/v3/hip/link/care-context/init",
+            headers={"REQUEST-ID": "bad-uuid"},
+            json=_init_body(),
+        )
+    ).status_code == 422
+    assert (await linking_client.post("/api/v3/hip/link/care-context/confirm", json=_confirm_body())).status_code == 422
+
+    init_req_id = str(uuid4())
+    with patch("app.api.v3.linking._handle_link_init_background", new_callable=AsyncMock) as mock_bg:
+        r1 = await linking_client.post(
+            "/api/v3/hip/link/care-context/init",
+            headers=_v3_headers(init_req_id),
+            json=_init_body(),
+        )
+        r2 = await linking_client.post(
+            "/api/v3/hip/link/care-context/init",
+            headers=_v3_headers(init_req_id),
+            json=_init_body(),
+        )
+        assert r1.status_code == 202
+        assert r1.json() == {"status": "ACCEPTED"}
+        assert r2.status_code == 202
+        assert mock_bg.call_count == 1
+
+    confirm_req_id = str(uuid4())
+    with patch("app.api.v3.linking._handle_link_confirm_background", new_callable=AsyncMock) as mock_bg_c:
+        c1 = await linking_client.post(
+            "/api/v3/hip/link/care-context/confirm",
+            headers=_v3_headers(confirm_req_id),
+            json=_confirm_body(token=12345),
+        )
+        c2 = await linking_client.post(
+            "/api/v3/hip/link/care-context/confirm",
+            headers=_v3_headers(confirm_req_id),
+            json=_confirm_body(token="012345"),
+        )
+        assert c1.status_code == 202
+        assert c1.json() == {"status": "ACCEPTED"}
+        assert c2.status_code == 202
+        assert mock_bg_c.call_count == 1
+
+    conflict_req_id = str(uuid4())
+    db_session.add(
+        GatewayTransaction(
+            gateway_transaction_id="gw_conflict_init_1",
+            idempotency_key=conflict_req_id,
+            abdm_request_id=conflict_req_id,
+            operation_type="CARE_CONTEXT_DISCOVER",
+            status=TransactionStatus.COMPLETED.value,
+            retry_count=0,
+        )
+    )
+    await db_session.commit()
+    conflict_res = await linking_client.post(
+        "/api/v3/hip/link/care-context/init",
+        headers=_v3_headers(conflict_req_id),
+        json=_init_body(),
+    )
+    assert conflict_res.status_code == 409
 
 
 @pytest.mark.asyncio
-async def test_inbound_link_init_endpoint_returns_202(client: AsyncClient):
-    req_id = str(uuid4())
-    payload = {
-        "requestId": req_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "transactionId": str(uuid4()),
-        "patient": {
-            "id": "aditya@sbx",
-            "referenceNumber": "PAT-101",
-            "careContexts": [{"referenceNumber": "STUDY-USG-001"}]
-        }
-    }
-    response = await client.post("/v0.5/links/link/init", json=payload)
-    assert response.status_code == 202
-    assert response.json()["status"] == "ACCEPTED"
-    assert response.json()["requestId"] == req_id
+async def test_full_linking_lifecycle_success_and_double_confirm_error(
+    db_session: AsyncSession,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "ENV", "test")
+    monkeypatch.setattr(settings, "LINK_OTP_TEST_VALUE", "045678")
 
-
-@pytest.mark.asyncio
-async def test_inbound_link_confirm_endpoint_returns_202(client: AsyncClient):
-    req_id = str(uuid4())
-    payload = {
-        "requestId": req_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "confirmation": {
-            "linkRefNumber": "LR-SAMPLE123",
-            "token": "123456"
-        }
-    }
-    response = await client.post("/v0.5/links/link/confirm", json=payload)
-    assert response.status_code == 202
-    assert response.json()["status"] == "ACCEPTED"
-    assert response.json()["requestId"] == req_id
-
-
-@pytest.mark.asyncio
-async def test_full_linking_lifecycle_success(db_session: AsyncSession):
     suffix = uuid4().hex[:6]
     abha_address = f"patient_{suffix}@sbx"
     local_pid = f"PAT-{suffix.upper()}"
     study_ref = f"STUDY-{suffix}"
 
-    # 1. Pre-seed unlinked care context (is_linked=0)
-    ctx = CareContextRecord(
-        local_patient_id=local_pid,
-        abha_address=abha_address,
-        care_context_reference=study_ref,
-        display_name="Ultrasound Whole Abdomen",
-        is_linked=0,
+    db_session.add(
+        CareContextRecord(
+            local_patient_id=local_pid,
+            abha_address=abha_address,
+            care_context_reference=study_ref,
+            display_name="Ultrasound Whole Abdomen",
+            is_linked=0,
+        )
     )
-    db_session.add(ctx)
     await db_session.commit()
 
-    # 2. Execute process_link_init
+    init_req_id = uuid4()
     init_req = LinkInitRequest(
-        requestId=uuid4(),
-        timestamp=datetime.now(timezone.utc),
         transactionId=uuid4(),
+        abhaAddress=abha_address,
         patient=PatientLinkInitQuery(
-            id=abha_address,
             referenceNumber=local_pid,
             careContexts=[CareContextRef(referenceNumber=study_ref)],
-        )
+        ),
     )
-    init_res = await LinkingService.process_link_init(db_session, init_req)
+    init_res = await LinkingService.process_link_init(db_session, init_req_id, init_req)
     assert init_res.error is None
     assert init_res.link is not None
+    assert init_res.response.requestId == init_req_id
     link_ref_num = init_res.link.referenceNumber
 
-    # Verify session persisted in DB
-    session_stmt = select(LinkSession).where(LinkSession.link_ref_number == link_ref_num)
-    session_db = (await db_session.execute(session_stmt)).scalar_one_or_none()
-    assert session_db is not None
-    assert session_db.is_confirmed == 0
-
-    # 3. Execute process_link_confirm with valid OTP
-    confirm_req = LinkConfirmRequest(
-        requestId=uuid4(),
-        timestamp=datetime.now(timezone.utc),
-        confirmation=LinkConfirmationQuery(
-            linkRefNumber=link_ref_num,
-            token="123456"
-        )
+    # Token with missing leading zero (45678 -> "045678") normalises to 6-digit string
+    confirm_req = LinkConfirmRequest.model_validate(
+        {"confirmation": {"linkRefNumber": link_ref_num, "token": 45678}}
     )
-    confirm_res = await LinkingService.process_link_confirm(db_session, confirm_req)
+    assert confirm_req.confirmation.token == "045678"
+
+    confirm_req_id = uuid4()
+    confirm_res = await LinkingService.process_link_confirm(db_session, confirm_req_id, confirm_req)
     assert confirm_res.error is None
     assert confirm_res.patient is not None
-    assert len(confirm_res.patient.careContexts) == 1
+    assert confirm_res.patient.count == 1
+    assert confirm_res.patient.hiType == "DiagnosticReport"
     assert confirm_res.patient.careContexts[0].referenceNumber == study_ref
+    assert confirm_res.response.requestId == confirm_req_id
 
-    # Verify DB state: is_linked updated to 1
     ctx_check = (
         await db_session.execute(
             select(CareContextRecord).where(CareContextRecord.care_context_reference == study_ref)
@@ -131,51 +227,103 @@ async def test_full_linking_lifecycle_success(db_session: AsyncSession):
     ).scalar_one()
     assert ctx_check.is_linked == 1
 
+    # Confirming an already-confirmed link session returns error
+    second_confirm = await LinkingService.process_link_confirm(db_session, uuid4(), confirm_req)
+    assert second_confirm.patient is None
+    assert second_confirm.error is not None
+
 
 @pytest.mark.asyncio
-async def test_linking_fails_on_wrong_otp(db_session: AsyncSession):
+async def test_init_already_linked_context_returns_error(db_session: AsyncSession):
     suffix = uuid4().hex[:6]
-    abha_address = f"patient_{suffix}@sbx"
-    study_ref = f"STUDY-{suffix}"
+    abha_address = f"linked_{suffix}@sbx"
+    study_ref = f"STUDY-LINKED-{suffix}"
 
-    ctx = CareContextRecord(
-        local_patient_id=f"PAT-{suffix}",
-        abha_address=abha_address,
-        care_context_reference=study_ref,
-        display_name="Ultrasound Pelvis",
-        is_linked=0,
+    db_session.add(
+        CareContextRecord(
+            local_patient_id=f"PAT-{suffix}",
+            abha_address=abha_address,
+            care_context_reference=study_ref,
+            display_name="Linked Study",
+            is_linked=1,
+        )
     )
-    db_session.add(ctx)
     await db_session.commit()
 
     init_req = LinkInitRequest(
-        requestId=uuid4(),
-        timestamp=datetime.now(timezone.utc),
         transactionId=uuid4(),
+        abhaAddress=abha_address,
         patient=PatientLinkInitQuery(
-            id=abha_address,
             referenceNumber=f"PAT-{suffix}",
             careContexts=[CareContextRef(referenceNumber=study_ref)],
+        ),
+    )
+    res = await LinkingService.process_link_init(db_session, uuid4(), init_req)
+    assert res.link is None
+    assert res.error is not None
+    assert res.error.code == "ABDM-1001"
+
+
+@pytest.mark.asyncio
+async def test_otp_brute_force_locks_after_three_attempts_and_rejects_legacy_123456(
+    db_session: AsyncSession,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "ENV", "test")
+    monkeypatch.setattr(settings, "LINK_OTP_TEST_VALUE", None)
+
+    suffix = uuid4().hex[:6]
+    abha_address = f"otp_{suffix}@sbx"
+    study_ref = f"STUDY-OTP-{suffix}"
+
+    db_session.add(
+        CareContextRecord(
+            local_patient_id=f"PAT-{suffix}",
+            abha_address=abha_address,
+            care_context_reference=study_ref,
+            display_name="Ultrasound Pelvis",
+            is_linked=0,
         )
     )
-    init_res = await LinkingService.process_link_init(db_session, init_req)
+    await db_session.commit()
+
+    init_req = LinkInitRequest(
+        transactionId=uuid4(),
+        abhaAddress=abha_address,
+        patient=PatientLinkInitQuery(
+            referenceNumber=f"PAT-{suffix}",
+            careContexts=[CareContextRef(referenceNumber=study_ref)],
+        ),
+    )
+    init_res = await LinkingService.process_link_init(db_session, uuid4(), init_req)
+    assert init_res.link is not None
     link_ref_num = init_res.link.referenceNumber
 
-    # Attempt confirmation with wrong OTP
-    confirm_req = LinkConfirmRequest(
-        requestId=uuid4(),
-        timestamp=datetime.now(timezone.utc),
-        confirmation=LinkConfirmationQuery(
-            linkRefNumber=link_ref_num,
-            token="999999"
-        )
-    )
-    confirm_res = await LinkingService.process_link_confirm(db_session, confirm_req)
-    assert confirm_res.patient is None
-    assert confirm_res.error is not None
-    assert confirm_res.error.code == 1403
+    session_row = (
+        await db_session.execute(select(LinkSession).where(LinkSession.link_ref_number == link_ref_num))
+    ).scalar_one()
+    real_otp = session_row.otp
 
-    # Ensure record remains unlinked
+    # Legacy 123456 is rejected unless it happens to equal real_otp
+    legacy_token = "123456" if real_otp != "123456" else "654321"
+    for attempt_num in range(1, 4):
+        bad_confirm = LinkConfirmRequest(
+            confirmation=LinkConfirmationQuery(linkRefNumber=link_ref_num, token=legacy_token)
+        )
+        res = await LinkingService.process_link_confirm(db_session, uuid4(), bad_confirm)
+        assert res.patient is None
+        assert res.error is not None
+        assert res.error.code == "ABDM-1105"
+
+    # Even with the true OTP, the 4th attempt is locked out after 3 failed attempts
+    valid_after_lock = LinkConfirmRequest(
+        confirmation=LinkConfirmationQuery(linkRefNumber=link_ref_num, token=real_otp)
+    )
+    locked_res = await LinkingService.process_link_confirm(db_session, uuid4(), valid_after_lock)
+    assert locked_res.patient is None
+    assert locked_res.error is not None
+    assert locked_res.error.code == "ABDM-1105"
+
     ctx_check = (
         await db_session.execute(
             select(CareContextRecord).where(CareContextRecord.care_context_reference == study_ref)

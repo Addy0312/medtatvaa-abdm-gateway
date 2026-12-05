@@ -1,5 +1,4 @@
 # tests/integration/test_m2_discovery.py
-from datetime import datetime, timezone
 from typing import AsyncGenerator
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -11,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.api.v0_5.discovery import _handle_discovery_background, router as discovery_router
+from app.api.v3.discovery import _handle_discovery_background, router as discovery_router
 from app.core.database import Base, get_db
 from app.models.entities import CareContextRecord, GatewayTransaction, TransactionStatus
 from app.schemas.abdm.discovery import CareContextDiscoverRequest
@@ -20,8 +19,6 @@ from app.services.discovery_service import DiscoveryService
 
 def _discover_payload(**overrides) -> dict:
     payload = {
-        "requestId": str(uuid4()),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
         "transactionId": str(uuid4()),
         "patient": {
             "id": "Sandbox-User@SBX",
@@ -31,7 +28,6 @@ def _discover_payload(**overrides) -> dict:
             "gender": "F",
             "yearOfBirth": 1990,
         },
-        "hipId": "SBX-FACILITY-ID",
     }
     for k, v in overrides.items():
         if isinstance(v, dict) and isinstance(payload.get(k), dict):
@@ -39,6 +35,14 @@ def _discover_payload(**overrides) -> dict:
         else:
             payload[k] = v
     return payload
+
+
+def _v3_headers(request_id: str | None = None) -> dict[str, str]:
+    return {
+        "REQUEST-ID": request_id or str(uuid4()),
+        "TIMESTAMP": "2026-12-05T10:00:00.000Z",
+        "X-HIP-ID": "SBX-FACILITY-001",
+    }
 
 
 @pytest_asyncio.fixture
@@ -70,7 +74,7 @@ async def db_session(isolated_discovery_db) -> AsyncGenerator[AsyncSession, None
 async def discovery_client(isolated_discovery_db) -> AsyncGenerator[AsyncClient, None]:
     _, session_factory = isolated_discovery_db
     app = FastAPI()
-    app.include_router(discovery_router, prefix="/v0.5")
+    app.include_router(discovery_router)
 
     async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
         async with session_factory() as session:
@@ -83,7 +87,7 @@ async def discovery_client(isolated_discovery_db) -> AsyncGenerator[AsyncClient,
 
 
 @pytest.mark.asyncio
-async def test_normalization_unlinked_only_and_no_patient_leakage(db_session: AsyncSession):
+async def test_normalization_unlinked_only_verified_abha_and_no_patient_leakage(db_session: AsyncSession):
     db_session.add_all(
         [
             CareContextRecord(
@@ -111,14 +115,25 @@ async def test_normalization_unlinked_only_and_no_patient_leakage(db_session: As
     )
     await db_session.commit()
 
+    req_id = uuid4()
     req = CareContextDiscoverRequest.model_validate(
-        _discover_payload(patient={"id": "  Sandbox-User@SBX  ", "name": "Asha Rao"})
+        _discover_payload(
+            patient={
+                "id": "unknown-primary@sbx",
+                "verifiedIdentifiers": [{"type": "ABHA_ADDRESS", "value": "  Sandbox-User@SBX  "}],
+                "name": "Asha Rao",
+            }
+        )
     )
-    callback = await DiscoveryService.process_discovery(db_session, req)
+    callback = await DiscoveryService.process_discovery(db_session, req_id, req)
 
     assert callback.error is None
     assert callback.patient is not None
     assert callback.patient.referenceNumber == "PAT-101"
+    assert callback.patient.hiType == "DiagnosticReport"
+    assert callback.patient.count == 1
+    assert callback.patient.matchedBy == ["ABHA_ADDRESS"]
+    assert callback.response.requestId == req_id
     refs = [cc.referenceNumber for cc in callback.patient.careContexts]
     assert refs == ["CC-UNLINKED-1"]
     assert "CC-LINKED-1" not in refs
@@ -126,16 +141,16 @@ async def test_normalization_unlinked_only_and_no_patient_leakage(db_session: As
 
 
 @pytest.mark.asyncio
-async def test_empty_discovery_returns_error_1404_and_correlation(db_session: AsyncSession):
+async def test_empty_discovery_returns_error_abdm_1001_and_correlation(db_session: AsyncSession):
+    req_id = uuid4()
     req = CareContextDiscoverRequest.model_validate(_discover_payload(patient={"id": "missing@sbx"}))
-    callback = await DiscoveryService.process_discovery(db_session, req)
+    callback = await DiscoveryService.process_discovery(db_session, req_id, req)
 
     assert callback.patient is None
     assert callback.error is not None
-    assert callback.error.code == 1404
+    assert callback.error.code == "ABDM-1001"
     assert callback.transactionId == req.transactionId
-    assert callback.resp.requestId == req.requestId
-    assert callback.requestId != req.requestId
+    assert callback.response.requestId == req_id
 
 
 @pytest.mark.asyncio
@@ -152,37 +167,60 @@ async def test_dispatch_on_discover_mock_and_background_flow(isolated_discovery_
     )
     await session.commit()
 
+    req_id = uuid4()
     req = CareContextDiscoverRequest.model_validate(_discover_payload(patient={"id": "asha@sbx"}))
-    with patch("app.api.v0_5.discovery.AsyncSessionLocal", session_factory), patch(
+    with patch("app.api.v3.discovery.AsyncSessionLocal", session_factory), patch(
         "app.services.discovery_service.abdm_client.post_on_discover",
         new_callable=AsyncMock,
     ) as mock_post:
-        await _handle_discovery_background(req)
+        await _handle_discovery_background(req_id, req)
         mock_post.assert_awaited_once()
         sent_payload = mock_post.await_args.args[0]
         assert sent_payload["transactionId"] == str(req.transactionId)
-        assert sent_payload["resp"]["requestId"] == str(req.requestId)
+        assert sent_payload["response"]["requestId"] == str(req_id)
 
 
 @pytest.mark.asyncio
-async def test_endpoint_malformed_422_and_idempotent_duplicate_request_id_without_real_callback(
+async def test_endpoint_missing_invalid_header_malformed_422_and_duplicate_idempotency(
     discovery_client: AsyncClient,
     db_session: AsyncSession,
 ):
-    bad_res = await discovery_client.post(
-        "/v0.5/care-contexts/discover",
-        json={"requestId": "not-a-uuid"},
+    missing_hdr_res = await discovery_client.post(
+        "/api/v3/hip/patient/care-context/discover",
+        json=_discover_payload(),
     )
-    assert bad_res.status_code == 422
+    assert missing_hdr_res.status_code == 422
+
+    bad_uuid_hdr_res = await discovery_client.post(
+        "/api/v3/hip/patient/care-context/discover",
+        headers={"REQUEST-ID": "not-a-uuid"},
+        json=_discover_payload(),
+    )
+    assert bad_uuid_hdr_res.status_code == 422
+
+    bad_body_res = await discovery_client.post(
+        "/api/v3/hip/patient/care-context/discover",
+        headers=_v3_headers(),
+        json={"transactionId": "not-a-uuid"},
+    )
+    assert bad_body_res.status_code == 422
 
     req_id = str(uuid4())
-    payload = _discover_payload(requestId=req_id)
+    payload = _discover_payload()
 
-    with patch("app.api.v0_5.discovery._handle_discovery_background", new_callable=AsyncMock) as mock_bg:
-        res1 = await discovery_client.post("/v0.5/care-contexts/discover", json=payload)
+    with patch("app.api.v3.discovery._handle_discovery_background", new_callable=AsyncMock) as mock_bg:
+        res1 = await discovery_client.post(
+            "/api/v3/hip/patient/care-context/discover",
+            headers=_v3_headers(req_id),
+            json=payload,
+        )
         assert res1.status_code == 202
 
-        res2 = await discovery_client.post("/v0.5/care-contexts/discover", json=payload)
+        res2 = await discovery_client.post(
+            "/api/v3/hip/patient/care-context/discover",
+            headers=_v3_headers(req_id),
+            json=payload,
+        )
         assert res2.status_code == 202
 
         assert mock_bg.call_count == 1
@@ -208,17 +246,18 @@ async def test_cross_operation_idempotency_collision_returns_409(
             gateway_transaction_id="gw_existing_link_1",
             idempotency_key=req_id,
             abdm_request_id=req_id,
-            operation_type="CARE_CONTEXT_LINK",
+            operation_type="CARE_CONTEXT_LINK_INIT",
             status=TransactionStatus.LINKED.value,
             retry_count=0,
         )
     )
     await db_session.commit()
 
-    with patch("app.api.v0_5.discovery._handle_discovery_background", new_callable=AsyncMock) as mock_bg:
+    with patch("app.api.v3.discovery._handle_discovery_background", new_callable=AsyncMock) as mock_bg:
         res = await discovery_client.post(
-            "/v0.5/care-contexts/discover",
-            json=_discover_payload(requestId=req_id),
+            "/api/v3/hip/patient/care-context/discover",
+            headers=_v3_headers(req_id),
+            json=_discover_payload(),
         )
         assert res.status_code == 409
         assert mock_bg.call_count == 0

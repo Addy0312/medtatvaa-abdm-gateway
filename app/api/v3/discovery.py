@@ -1,5 +1,8 @@
-# app/api/v0_5/discovery.py
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+# app/api/v3/discovery.py
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,32 +12,38 @@ from app.models.entities import GatewayTransaction, TransactionStatus
 from app.schemas.abdm.discovery import CareContextDiscoverRequest
 from app.services.discovery_service import DiscoveryService
 
-router = APIRouter(prefix="/care-contexts", tags=["ABDM M2 - Care Context Discovery"])
+router = APIRouter(tags=["ABDM v3 - Care Context Discovery"])
 
 
-async def _handle_discovery_background(request_data: CareContextDiscoverRequest):
+async def _handle_discovery_background(
+    request_id: UUID,
+    request_data: CareContextDiscoverRequest,
+) -> None:
     async with AsyncSessionLocal() as db:
-        payload = await DiscoveryService.process_discovery(db, request_data)
+        payload = await DiscoveryService.process_discovery(db, request_id, request_data)
         await DiscoveryService.dispatch_on_discover(payload)
 
 
 @router.post(
-    "/discover",
+    "/api/v3/hip/patient/care-context/discover",
     status_code=status.HTTP_202_ACCEPTED,
-    summary="ABDM Inbound: Discover Care Contexts",
-    description="Invoked asynchronously by ABDM Gateway when a patient initiates discovery."
+    summary="ABDM v3 Inbound: Discover Care Contexts",
 )
 async def care_contexts_discover(
     request: CareContextDiscoverRequest,
     background_tasks: BackgroundTasks,
+    request_id: UUID = Header(..., alias="REQUEST-ID"),
+    timestamp: Optional[str] = Header(default=None, alias="TIMESTAMP"),
+    x_hip_id: Optional[str] = Header(default=None, alias="X-HIP-ID"),
     db: AsyncSession = Depends(get_db),
 ):
-    request_id_str = str(request.requestId)
+    _ = (timestamp, x_hip_id)
+    req_id_str = str(request_id)
     tx = GatewayTransaction(
         operation_type="CARE_CONTEXT_DISCOVER",
         status=TransactionStatus.CREATED,
-        abdm_request_id=request_id_str,
-        idempotency_key=request_id_str,
+        abdm_request_id=req_id_str,
+        idempotency_key=req_id_str,
     )
     db.add(tx)
     try:
@@ -43,13 +52,13 @@ async def care_contexts_discover(
         await db.rollback()
         existing_tx = (
             await db.execute(
-                select(GatewayTransaction).where(GatewayTransaction.idempotency_key == request_id_str)
+                select(GatewayTransaction).where(GatewayTransaction.idempotency_key == req_id_str)
             )
         ).scalar_one_or_none()
         if existing_tx is None:
             raise
         if existing_tx.operation_type == "CARE_CONTEXT_DISCOVER":
-            return {"status": "ACCEPTED", "requestId": request_id_str, "duplicate": True}
+            return {"status": "ACCEPTED"}
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -60,5 +69,5 @@ async def care_contexts_discover(
             },
         )
 
-    background_tasks.add_task(_handle_discovery_background, request)
-    return {"status": "ACCEPTED", "requestId": request_id_str}
+    background_tasks.add_task(_handle_discovery_background, request_id, request)
+    return {"status": "ACCEPTED"}

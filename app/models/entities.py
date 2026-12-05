@@ -71,6 +71,7 @@ class LinkSession(Base):
     care_contexts = Column(Text, nullable=False)
     otp = Column(String(16), default="123456", nullable=False)
     is_confirmed = Column(Integer, default=0, nullable=False)
+    attempts = Column(Integer, default=0, server_default="0", nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(
         DateTime(timezone=True),
@@ -156,4 +157,23 @@ class DiagnosticReportStore(Base):
             "local_report_id",
             name="uq_diag_report_abha_care_context_report_id",
         ),
+    )
+
+
+class LinkToken(Base):
+    __tablename__ = "link_tokens"
+
+    id = Column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    abha_address = Column(String(128), unique=True, nullable=False, index=True)
+    link_token = Column(Text, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+        nullable=False,
     )
