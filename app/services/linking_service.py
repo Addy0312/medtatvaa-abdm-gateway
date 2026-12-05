@@ -152,9 +152,9 @@ class LinkingService:
         )
 
     @staticmethod
-    async def dispatch_on_link_init(payload: LinkOnInitPayload) -> None:
+    async def dispatch_on_link_init(payload: LinkOnInitPayload) -> dict:
         logger.info("Dispatching v3 on-init for transactionId=%s", payload.transactionId)
-        await abdm_client.post_on_link_init(payload.model_dump(mode="json"))
+        return await abdm_client.post_on_link_init(payload.model_dump(mode="json"))
 
     @staticmethod
     async def process_link_confirm(
@@ -297,6 +297,6 @@ class LinkingService:
         )
 
     @staticmethod
-    async def dispatch_on_link_confirm(payload: LinkOnConfirmPayload) -> None:
+    async def dispatch_on_link_confirm(payload: LinkOnConfirmPayload) -> dict:
         logger.info("Dispatching v3 on-confirm for requestId=%s", payload.response.requestId)
-        await abdm_client.post_on_link_confirm(payload.model_dump(mode="json"))
+        return await abdm_client.post_on_link_confirm(payload.model_dump(mode="json"))

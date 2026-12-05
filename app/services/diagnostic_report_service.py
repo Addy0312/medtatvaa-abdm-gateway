@@ -86,7 +86,7 @@ class DiagnosticReportService:
         db: AsyncSession,
         payload: CanonicalDiagnosticReportPayload,
     ) -> None:
-        abha_address = payload.patient.abha_address
+        abha_address = payload.patient.abha_address.strip().lower()
         local_patient_id = payload.patient.local_patient_id
         care_context_reference = payload.study.local_study_id
         local_report_id = payload.report.local_report_id
@@ -146,7 +146,7 @@ class DiagnosticReportService:
         (abha_address, care_context_reference, local_report_id) and patient identity.
         Never overwrites existing records on conflict.
         """
-        abha_address = payload.patient.abha_address
+        abha_address = payload.patient.abha_address.strip().lower()
         local_patient_id = payload.patient.local_patient_id
         care_context_reference = payload.study.local_study_id
         local_report_id = payload.report.local_report_id

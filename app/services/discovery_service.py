@@ -108,6 +108,6 @@ class DiscoveryService:
         )
 
     @staticmethod
-    async def dispatch_on_discover(payload: CareContextOnDiscoverPayload) -> None:
+    async def dispatch_on_discover(payload: CareContextOnDiscoverPayload) -> dict:
         logger.info("Dispatching v3 on-discover for transactionId=%s", payload.transactionId)
-        await abdm_client.post_on_discover(payload.model_dump(mode="json"))
+        return await abdm_client.post_on_discover(payload.model_dump(mode="json"))

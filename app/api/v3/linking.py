@@ -25,11 +25,26 @@ async def _handle_link_init_background(
     async with AsyncSessionLocal() as db:
         try:
             payload = await LinkingService.process_link_init(db, request_id, request_data)
-            await LinkingService.dispatch_on_link_init(payload)
+            dispatch_res = await LinkingService.dispatch_on_link_init(payload)
+            tx_values: dict = {"status": TransactionStatus.COMPLETED}
+            if isinstance(dispatch_res, dict):
+                sc = int(dispatch_res.get("status_code", 200))
+                if sc == 401 or (400 <= sc < 500):
+                    tx_values = {
+                        "status": TransactionStatus.FAILED_FINAL,
+                        "last_error_code": dispatch_res.get("error_code") or f"HTTP_{sc}",
+                        "last_provider_error": str(dispatch_res.get("error") or dispatch_res.get("body") or sc)[:500],
+                    }
+                elif sc >= 500 or "error" in dispatch_res:
+                    tx_values = {
+                        "status": TransactionStatus.FAILED_RETRYABLE,
+                        "last_error_code": dispatch_res.get("error_code") or f"ABDM_{sc}",
+                        "last_provider_error": str(dispatch_res.get("error") or sc)[:500],
+                    }
             await db.execute(
                 update(GatewayTransaction)
                 .where(GatewayTransaction.idempotency_key == req_id_str)
-                .values(status=TransactionStatus.COMPLETED)
+                .values(**tx_values)
             )
             await db.commit()
         except Exception as exc:
@@ -58,11 +73,26 @@ async def _handle_link_confirm_background(
     async with AsyncSessionLocal() as db:
         try:
             payload = await LinkingService.process_link_confirm(db, request_id, request_data)
-            await LinkingService.dispatch_on_link_confirm(payload)
+            dispatch_res = await LinkingService.dispatch_on_link_confirm(payload)
+            tx_values: dict = {"status": TransactionStatus.COMPLETED}
+            if isinstance(dispatch_res, dict):
+                sc = int(dispatch_res.get("status_code", 200))
+                if sc == 401 or (400 <= sc < 500):
+                    tx_values = {
+                        "status": TransactionStatus.FAILED_FINAL,
+                        "last_error_code": dispatch_res.get("error_code") or f"HTTP_{sc}",
+                        "last_provider_error": str(dispatch_res.get("error") or dispatch_res.get("body") or sc)[:500],
+                    }
+                elif sc >= 500 or "error" in dispatch_res:
+                    tx_values = {
+                        "status": TransactionStatus.FAILED_RETRYABLE,
+                        "last_error_code": dispatch_res.get("error_code") or f"ABDM_{sc}",
+                        "last_provider_error": str(dispatch_res.get("error") or sc)[:500],
+                    }
             await db.execute(
                 update(GatewayTransaction)
                 .where(GatewayTransaction.idempotency_key == req_id_str)
-                .values(status=TransactionStatus.COMPLETED)
+                .values(**tx_values)
             )
             await db.commit()
         except Exception as exc:

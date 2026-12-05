@@ -53,6 +53,7 @@ async def submit_diagnostic_report(
     existing_tx = await TransactionService.get_by_idempotency_key(db=db, idempotency_key=x_idempotency_key)
     existing_report = await DiagnosticReportService.get_by_idempotency_key(db=db, idempotency_key=x_idempotency_key)
     _, payload_hash = DiagnosticReportService.canonicalize_payload(payload)
+    normalized_abha = payload.patient.abha_address.strip().lower()
 
     if existing_tx is not None or existing_report is not None:
         existing_tx_id = existing_tx.gateway_transaction_id if existing_tx is not None else None
@@ -76,7 +77,7 @@ async def submit_diagnostic_report(
             existing_report is None
             or existing_report.gateway_transaction_id != existing_tx_id
             or existing_report.payload_hash != payload_hash
-            or existing_report.abha_address != payload.patient.abha_address
+            or existing_report.abha_address != normalized_abha
             or existing_report.local_patient_id != payload.patient.local_patient_id
             or existing_report.care_context_reference != payload.study.local_study_id
             or existing_report.local_report_id != payload.report.local_report_id
@@ -104,7 +105,7 @@ async def submit_diagnostic_report(
 
         existing_tuple_report = await DiagnosticReportService.get_by_key_tuple(
             db=db,
-            abha_address=payload.patient.abha_address,
+            abha_address=normalized_abha,
             care_context_reference=payload.study.local_study_id,
             local_report_id=payload.report.local_report_id,
         )
@@ -132,7 +133,7 @@ async def submit_diagnostic_report(
 
         existing_cc = await DiagnosticReportService.get_existing_care_context(
             db=db,
-            abha_address=payload.patient.abha_address,
+            abha_address=normalized_abha,
             care_context_reference=payload.study.local_study_id,
         )
 
@@ -141,7 +142,7 @@ async def submit_diagnostic_report(
             new_cc = CareContextRecord(
                 id=str(uuid.uuid4()),
                 local_patient_id=payload.patient.local_patient_id,
-                abha_address=payload.patient.abha_address,
+                abha_address=normalized_abha,
                 care_context_reference=payload.study.local_study_id,
                 display_name=display_name,
                 is_linked=0,
@@ -170,7 +171,7 @@ async def submit_diagnostic_report(
                 and replay_report is not None
                 and replay_report.gateway_transaction_id == replay_tx.gateway_transaction_id
                 and replay_report.payload_hash == payload_hash
-                and replay_report.abha_address == payload.patient.abha_address
+                and replay_report.abha_address == normalized_abha
                 and replay_report.local_patient_id == payload.patient.local_patient_id
                 and replay_report.care_context_reference == payload.study.local_study_id
                 and replay_report.local_report_id == payload.report.local_report_id
@@ -197,7 +198,7 @@ async def submit_diagnostic_report(
             and replay_report is not None
             and replay_report.gateway_transaction_id == replay_tx.gateway_transaction_id
             and replay_report.payload_hash == payload_hash
-            and replay_report.abha_address == payload.patient.abha_address
+            and replay_report.abha_address == normalized_abha
             and replay_report.local_patient_id == payload.patient.local_patient_id
             and replay_report.care_context_reference == payload.study.local_study_id
             and replay_report.local_report_id == payload.report.local_report_id

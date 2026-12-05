@@ -206,14 +206,14 @@ class ConsentService:
         )
 
     @staticmethod
-    async def dispatch_on_notify(payload: ConsentHipOnNotifyPayload) -> None:
+    async def dispatch_on_notify(payload: ConsentHipOnNotifyPayload) -> dict:
         """Dispatches consent acknowledgement to ABDM Gateway at POST /api/hiecm/consent/v3/request/hip/on-notify."""
         logger.info(
             "Dispatching %s for request_id=%s",
             CONSENT_ON_NOTIFY_PATH,
             payload.response.requestId,
         )
-        await abdm_client.post_consent_on_notify(payload.model_dump(mode="json"))
+        return await abdm_client.post_consent_on_notify(payload.model_dump(mode="json"))
 
     @staticmethod
     async def get_valid_consent(db: AsyncSession, consent_id: str) -> Optional[ConsentArtefactRecord]:

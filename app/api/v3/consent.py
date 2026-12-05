@@ -30,11 +30,26 @@ async def _handle_consent_notify_background(
                 else request_data
             )
             payload = await ConsentService.process_consent_notify(db, request_id, parsed_request)
-            await ConsentService.dispatch_on_notify(payload)
+            dispatch_res = await ConsentService.dispatch_on_notify(payload)
+            tx_values: dict = {"status": TransactionStatus.COMPLETED}
+            if isinstance(dispatch_res, dict):
+                sc = int(dispatch_res.get("status_code", 200))
+                if sc == 401 or (400 <= sc < 500):
+                    tx_values = {
+                        "status": TransactionStatus.FAILED_FINAL,
+                        "last_error_code": dispatch_res.get("error_code") or f"HTTP_{sc}",
+                        "last_provider_error": str(dispatch_res.get("error") or dispatch_res.get("body") or sc)[:500],
+                    }
+                elif sc >= 500 or "error" in dispatch_res:
+                    tx_values = {
+                        "status": TransactionStatus.FAILED_RETRYABLE,
+                        "last_error_code": dispatch_res.get("error_code") or f"ABDM_{sc}",
+                        "last_provider_error": str(dispatch_res.get("error") or sc)[:500],
+                    }
             await db.execute(
                 update(GatewayTransaction)
                 .where(GatewayTransaction.idempotency_key == req_id_str)
-                .values(status=TransactionStatus.COMPLETED)
+                .values(**tx_values)
             )
             await db.commit()
         except Exception as exc:

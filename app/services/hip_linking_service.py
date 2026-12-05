@@ -141,8 +141,26 @@ class HipLinkingService:
             created_at=now_utc,
         )
         db.add(session)
-        await db.commit()
-        await db.refresh(tx)
+        try:
+            await db.commit()
+            await db.refresh(tx)
+        except IntegrityError as exc:
+            await db.rollback()
+            if idempotency_key:
+                existing_tx = await TransactionService.get_by_idempotency_key(db=db, idempotency_key=idempotency_key)
+                if existing_tx is not None:
+                    if existing_tx.operation_type in {"HIP_TOKEN_GENERATE", "HIP_LINK_CARECONTEXT"}:
+                        return existing_tx.gateway_transaction_id
+                    raise TransactionConflictError(
+                        message="Idempotency key already exists for a different operation type.",
+                        code="IDEMPOTENCY_OPERATION_CONFLICT",
+                        details={"idempotency_key": idempotency_key},
+                        transaction_id=existing_tx.gateway_transaction_id,
+                    ) from exc
+            raise TransactionConflictError(
+                message="Concurrent conflict initiating HIP care-context link.",
+                code="IDEMPOTENCY_CONFLICT",
+            ) from exc
 
         outbound_payload = LinkCareContextRequest(
             abhaNumber=abha_number,
@@ -272,8 +290,26 @@ class HipLinkingService:
             created_at=now_utc,
         )
         db.add(session)
-        await db.commit()
-        await db.refresh(tx)
+        try:
+            await db.commit()
+            await db.refresh(tx)
+        except IntegrityError as exc:
+            await db.rollback()
+            if idempotency_key:
+                existing_tx = await TransactionService.get_by_idempotency_key(db=db, idempotency_key=idempotency_key)
+                if existing_tx is not None:
+                    if existing_tx.operation_type in {"HIP_TOKEN_GENERATE", "HIP_LINK_CARECONTEXT"}:
+                        return existing_tx.gateway_transaction_id
+                    raise TransactionConflictError(
+                        message="Idempotency key already exists for a different operation type.",
+                        code="IDEMPOTENCY_OPERATION_CONFLICT",
+                        details={"idempotency_key": idempotency_key},
+                        transaction_id=existing_tx.gateway_transaction_id,
+                    ) from exc
+            raise TransactionConflictError(
+                message="Concurrent conflict initiating HIP care-context link.",
+                code="IDEMPOTENCY_CONFLICT",
+            ) from exc
 
         outbound_payload = GenerateTokenRequest(
             abhaNumber=request.abha_number,

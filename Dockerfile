@@ -2,6 +2,7 @@ FROM python:3.12-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV DATABASE_URL=sqlite+aiosqlite:////app/data/gateway.db
 
 WORKDIR /build
 
@@ -17,6 +18,7 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV DATABASE_URL=sqlite+aiosqlite:////app/data/gateway.db
 
 WORKDIR /app
 

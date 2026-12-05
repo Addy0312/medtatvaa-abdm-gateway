@@ -42,6 +42,7 @@ async def create_care_context(
             existing_record.local_patient_id != payload.local_patient_id
             or existing_record.display_name != payload.display_name
         ):
+            conflict_tx_id = tx.gateway_transaction_id if not created_tx else None
             await db.rollback()
             raise TransactionConflictError(
                 message="Care context already exists with different patient identity or display name.",
@@ -50,7 +51,7 @@ async def create_care_context(
                     "abha_address": normalized_abha,
                     "care_context_reference": payload.care_context_reference,
                 },
-                transaction_id=tx.gateway_transaction_id,
+                transaction_id=conflict_tx_id,
             )
         if created_tx:
             tx.status = TransactionStatus.COMPLETED
