@@ -11,6 +11,11 @@ if str(REPO_ROOT) not in sys.path:
 from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from app.services.fidelius_crypto import (
+    FideliusDecryptionError,
+    decrypt_data,
+    encrypt_for_receiver,
+)
 from app.services.fidelius_curve import (
     MONTGOMERY_A,
     N,
@@ -82,7 +87,30 @@ def main() -> int:
             w_x = int.from_bytes(derive_shared_secret(a_priv_b64, b_pub_b64), "big")
             _check(w_x == (u_shared + MONTGOMERY_A * inv3) % P, "Birational ECDH secret mismatch")
 
-        print("PASS: fidelius_selfcheck (keygen=OK, handshake=OK, oracle_checks=25/25)")
+        # 4. Day 20 HKDF + AES-256-GCM encrypt/decrypt + tamper rejection check
+        sample_json = '{"resourceType":"Bundle","type":"document","id":"selfcheck"}'
+        enc = encrypt_for_receiver(sample_json, hiu.public_key_b64, hiu.nonce_b64)
+        dec = decrypt_data(
+            enc.encrypted_data_b64,
+            hiu.private_key_b64,
+            hiu.nonce_b64,
+            enc.sender_public_key_b64,
+            enc.sender_nonce_b64,
+        )
+        _check(dec == sample_json, "HKDF/AES-GCM round-trip mismatch")
+        try:
+            decrypt_data(
+                enc.encrypted_data_b64,
+                hip.private_key_b64,
+                hiu.nonce_b64,
+                enc.sender_public_key_b64,
+                enc.sender_nonce_b64,
+            )
+            raise RuntimeError("Tampered/wrong-key decryption unexpectedly succeeded")
+        except FideliusDecryptionError:
+            pass
+
+        print("PASS: fidelius_selfcheck (keygen=OK, handshake=OK, oracle_checks=25/25, aes_gcm=OK)")
         return 0
     except Exception as exc:
         print(f"FAIL: fidelius_selfcheck ({type(exc).__name__}: {exc})")
