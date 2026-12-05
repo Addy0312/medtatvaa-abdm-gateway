@@ -1,0 +1,4 @@
+........................................................................ [ 97%]
+...........                                                              [100%]
+371 passed in 7.84s
+PASS: fidelius_selfcheck (keygen=OK, handshake=OK, oracle_checks=25/25)
