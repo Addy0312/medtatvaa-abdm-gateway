@@ -1,10 +1,9 @@
 # app/services/abha_service.py
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models.entities import GatewayTransaction, TransactionStatus
+from app.models.entities import TransactionStatus
 from app.schemas.abha import AbhaProfileData, AbhaVerificationResponse
 from app.core.exceptions import AbhaInvalidException
 from app.services.transaction_service import TransactionService
-from app.core.config import settings
 
 class AbhaService:
     @staticmethod

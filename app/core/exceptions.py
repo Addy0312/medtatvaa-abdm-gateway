@@ -2,10 +2,10 @@ from typing import Optional, Any
 
 class MedtatvaaBaseException(Exception):
     def __init__(
-        self, 
-        error_code: str, 
-        message: str, 
-        status_code: int = 400, 
+        self,
+        error_code: str,
+        message: str,
+        status_code: int = 400,
         details: Optional[Any] = None,
         transaction_id: Optional[str] = None
     ):

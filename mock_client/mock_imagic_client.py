@@ -28,7 +28,7 @@ def run_unified_clinical_simulation():
         assert m1_init_res.status_code == 200, f"M1 Init Failed: {m1_init_res.text}"
         m1_data = m1_init_res.json()
         tx_id = m1_data["transaction_id"]
-        print(f"✅ OTP Dispatched to patient's registered mobile.")
+        print("✅ OTP Dispatched to patient's registered mobile.")
         print(f"    - Transaction ID: {tx_id}")
         print(f"    - Required Action: {m1_data['action_required']}")
 
@@ -42,7 +42,7 @@ def run_unified_clinical_simulation():
         )
         assert otp_res.status_code == 200, f"OTP Confirm Failed: {otp_res.text}"
         verified_profile = otp_res.json()["profile"]
-        print(f"✅ Patient Identity Verified Successfully!")
+        print("✅ Patient Identity Verified Successfully!")
         print(f"    - Full Name:       {verified_profile['name']}")
         print(f"    - Gender:          {verified_profile['gender']}")
         print(f"    - Year of Birth:   {verified_profile['year_of_birth']}")
@@ -51,7 +51,7 @@ def run_unified_clinical_simulation():
         # -------------------------------------------------------------
         # STEP 3: Register / Index Patient in Gateway
         # -------------------------------------------------------------
-        print(f"\n[STEP 3] Indexing patient demographics in Medtatvaa Gateway...")
+        print("\n[STEP 3] Indexing patient demographics in Medtatvaa Gateway...")
         local_patient_id = "P-1092"
         pat_res = client.post(
             "/patients",
@@ -87,7 +87,7 @@ def run_unified_clinical_simulation():
         # -------------------------------------------------------------
         # STEP 5: Radiologist Finalizes Canonical Diagnostic Report
         # -------------------------------------------------------------
-        print(f"\n[STEP 5] Radiologist finalizes report. Submitting canonical JSON...")
+        print("\n[STEP 5] Radiologist finalizes report. Submitting canonical JSON...")
         canonical_report = {
             "schema_version": "1.0",
             "facility": {
@@ -129,7 +129,7 @@ def run_unified_clinical_simulation():
         )
         assert rpt_res.status_code == 202
         rpt_tx_id = rpt_res.json()["transaction_id"]
-        print(f"✅ Diagnostic Report accepted by Gateway (HTTP 202 Accepted)!")
+        print("✅ Diagnostic Report accepted by Gateway (HTTP 202 Accepted)!")
         print(f"    - Assigned Transaction ID: {rpt_tx_id}")
 
         # -------------------------------------------------------------
@@ -140,7 +140,7 @@ def run_unified_clinical_simulation():
         status_res = client.get(f"/transactions/{rpt_tx_id}")
         assert status_res.status_code == 200
         tx_data = status_res.json()
-        print(f"✅ Transaction Status Verified:")
+        print("✅ Transaction Status Verified:")
         print(f"    - Operation:    {tx_data['operation_type']}")
         print(f"    - State:        {tx_data['status']}")
         print(f"    - Timestamp:    {tx_data['created_at']}")

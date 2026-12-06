@@ -193,8 +193,10 @@ class HipLinkingService:
             tx.last_provider_error = str(result.get("error", "HTTP 503"))[:500]
             await db.commit()
         elif not (200 <= status_code < 300):
-            body = result.get("body") if isinstance(result.get("body"), dict) else {}
-            err_obj = body.get("error") if isinstance(body.get("error"), dict) else {}
+            raw_body = result.get("body")
+            body = raw_body if isinstance(raw_body, dict) else {}
+            raw_err = body.get("error")
+            err_obj = raw_err if isinstance(raw_err, dict) else {}
             err_code = _clean_error_code(err_obj.get("code")) or f"HTTP_{status_code}"
             tx.status = TransactionStatus.FAILED_FINAL
             tx.last_error_code = err_code
@@ -334,8 +336,10 @@ class HipLinkingService:
             tx.last_provider_error = str(result.get("error", "HTTP 503"))[:500]
             await db.commit()
         elif not (200 <= status_code < 300):
-            body = result.get("body") if isinstance(result.get("body"), dict) else {}
-            err_obj = body.get("error") if isinstance(body.get("error"), dict) else {}
+            raw_body = result.get("body")
+            body = raw_body if isinstance(raw_body, dict) else {}
+            raw_err = body.get("error")
+            err_obj = raw_err if isinstance(raw_err, dict) else {}
             tx.status = TransactionStatus.FAILED_FINAL
             tx.last_error_code = _clean_error_code(err_obj.get("code")) or f"HTTP_{status_code}"
             tx.last_provider_error = str(err_obj.get("message") or body or status_code)[:500]

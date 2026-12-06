@@ -1354,14 +1354,15 @@ def validate_document_bundle(
                 )
 
         rid = resource.get("id")
-        has_valid_id = isinstance(rid, str) and bool(_FHIR_ID_RE.match(rid))
-        if not has_valid_id:
+        if not isinstance(rid, str) or not _FHIR_ID_RE.match(rid):
+            has_valid_id = False
             engine.add(
                 "RESOURCE_ID_INVALID",
                 f"{rpath}.id",
                 f"Invalid FHIR resource id {rid!r}.",
             )
         else:
+            has_valid_id = True
             type_id_key = (rtype, rid)
             if type_id_key in seen_ids_by_type:
                 engine.add(

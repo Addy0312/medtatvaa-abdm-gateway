@@ -2,7 +2,11 @@
 import enum
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Text, UniqueConstraint, ForeignKey, func
+from typing import Optional
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
 from app.core.database import Base
 
 
@@ -19,65 +23,65 @@ class TransactionStatus(str, enum.Enum):
 class GatewayTransaction(Base):
     __tablename__ = "gateway_transactions"
 
-    gateway_transaction_id = Column(
+    gateway_transaction_id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
-        default=lambda: str(uuid.uuid4())
+        default=lambda: str(uuid.uuid4()),
     )
-    idempotency_key = Column(String(128), unique=True, nullable=False, index=True)
-    abdm_request_id = Column(String(36), unique=True, nullable=True, index=True)
-    abdm_transaction_id = Column(String(64), nullable=True, index=True)
-    operation_type = Column(String(32), nullable=False)
-    status = Column(String(20), default=TransactionStatus.CREATED, nullable=False)
-    retry_count = Column(Integer, default=0, nullable=False)
-    last_error_code = Column(String(64), nullable=True)
-    last_provider_error = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    abdm_request_id: Mapped[Optional[str]] = mapped_column(String(36), unique=True, nullable=True, index=True)
+    abdm_transaction_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    operation_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default=TransactionStatus.CREATED, nullable=False)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    last_provider_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
 
 
 class CareContextRecord(Base):
     __tablename__ = "care_contexts"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
-        default=lambda: str(uuid.uuid4())
+        default=lambda: str(uuid.uuid4()),
     )
-    local_patient_id = Column(String(64), nullable=False, index=True)
-    abha_address = Column(String(128), nullable=False, index=True)
-    care_context_reference = Column(String(128), nullable=False)
-    display_name = Column(String(255), nullable=False)
-    is_linked = Column(Integer, default=0, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    local_patient_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    abha_address: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    care_context_reference: Mapped[str] = mapped_column(String(128), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_linked: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
-        UniqueConstraint('abha_address', 'care_context_reference', name='uq_patient_care_context'),
+        UniqueConstraint("abha_address", "care_context_reference", name="uq_patient_care_context"),
     )
 
 
 class LinkSession(Base):
     __tablename__ = "link_sessions"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
-        default=lambda: str(uuid.uuid4())
+        default=lambda: str(uuid.uuid4()),
     )
-    link_ref_number = Column(String(64), unique=True, nullable=False, index=True)
-    transaction_id = Column(String(64), nullable=False)
-    abha_address = Column(String(128), nullable=False)
-    patient_reference = Column(String(64), nullable=False)
-    care_contexts = Column(Text, nullable=False)
-    otp = Column(String(16), nullable=False)
-    is_confirmed = Column(Integer, default=0, nullable=False)
-    attempts = Column(Integer, default=0, server_default="0", nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    created_at = Column(
+    link_ref_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    transaction_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    abha_address: Mapped[str] = mapped_column(String(128), nullable=False)
+    patient_reference: Mapped[str] = mapped_column(String(64), nullable=False)
+    care_contexts: Mapped[str] = mapped_column(Text, nullable=False)
+    otp: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_confirmed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
-        nullable=False
+        nullable=False,
     )
 
 
@@ -87,27 +91,27 @@ class ConsentArtefactRecord(Base):
     """
     __tablename__ = "consent_artefacts"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
-        default=lambda: str(uuid.uuid4())
+        default=lambda: str(uuid.uuid4()),
     )
-    consent_id = Column(String(64), unique=True, nullable=False, index=True)
-    status = Column(String(20), nullable=False)  # GRANTED, REVOKED, EXPIRED
-    abha_address = Column(String(128), nullable=True, index=True)
-    care_contexts = Column(Text, nullable=True)  # JSON list of {patientReference, careContextReference}
-    hi_types = Column(Text, nullable=True)       # JSON list e.g. ["DiagnosticReport"]
-    date_range_from = Column(DateTime(timezone=True), nullable=True)
-    date_range_to = Column(DateTime(timezone=True), nullable=True)
-    data_erase_at = Column(DateTime(timezone=True), nullable=True)
-    raw_consent_detail = Column(Text, nullable=True)
-    created_at = Column(
+    consent_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    abha_address: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    care_contexts: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    hi_types: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    date_range_from: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    date_range_to: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    data_erase_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    raw_consent_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
-        nullable=False
+        nullable=False,
     )
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
 
 
 class DiagnosticReportStore(Base):
@@ -118,17 +122,17 @@ class DiagnosticReportStore(Base):
     """
     __tablename__ = "diagnostic_reports"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
-        default=lambda: str(uuid.uuid4())
+        default=lambda: str(uuid.uuid4()),
     )
-    abha_address = Column(String(128), nullable=False, index=True)
-    local_patient_id = Column(String(64), nullable=False, index=True)
-    care_context_reference = Column(String(128), nullable=False, index=True)
-    local_report_id = Column(String(64), nullable=False, index=True)
-    idempotency_key = Column(String(128), unique=True, nullable=False, index=True)
-    gateway_transaction_id = Column(
+    abha_address: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    local_patient_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    care_context_reference: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    local_report_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    gateway_transaction_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey(
             "gateway_transactions.gateway_transaction_id",
@@ -138,20 +142,20 @@ class DiagnosticReportStore(Base):
         nullable=False,
         index=True,
     )
-    payload_json = Column(Text, nullable=False)
-    payload_hash = Column(String(64), nullable=False)
-    created_at = Column(
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
-        nullable=False
+        nullable=False,
     )
-    updated_at = Column(
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
         onupdate=func.now(),
-        nullable=True
+        nullable=True,
     )
 
     __table_args__ = (
@@ -167,15 +171,15 @@ class DiagnosticReportStore(Base):
 class LinkToken(Base):
     __tablename__ = "link_tokens"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
         default=lambda: str(uuid.uuid4()),
     )
-    abha_address = Column(String(128), unique=True, nullable=False, index=True)
-    link_token = Column(Text, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    created_at = Column(
+    abha_address: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    link_token: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
@@ -187,49 +191,49 @@ class HealthInformationRequestRecord(Base):
     """Persists inbound ABDM v3 Health Information Requests and their transfer lifecycle."""
     __tablename__ = "health_information_requests"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
         default=lambda: str(uuid.uuid4()),
     )
-    abdm_request_id = Column(String(36), unique=True, nullable=False, index=True)
-    abdm_transaction_id = Column(String(64), nullable=False, index=True)
-    consent_id = Column(String(64), nullable=False, index=True)
-    data_push_url = Column(Text, nullable=False)
-    status = Column(String(32), default="RECEIVED", nullable=False)
-    entries_pushed = Column(Integer, default=0, nullable=False)
-    error_code = Column(String(64), nullable=True)
-    error_message = Column(Text, nullable=True)
-    created_at = Column(
+    abdm_request_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    abdm_transaction_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    consent_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    data_push_url: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="RECEIVED", nullable=False)
+    entries_pushed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
         nullable=False,
     )
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
 
 
 class DeadLetterEvent(Base):
     """Persists permanently or exhaustively failed outbound ABDM calls for inspection and manual replay."""
     __tablename__ = "dead_letter_events"
 
-    id = Column(
+    id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
         default=lambda: str(uuid.uuid4()),
     )
-    request_id = Column(String(64), nullable=False, index=True)
-    method = Column(String(16), nullable=False)
-    endpoint = Column(Text, nullable=False)
-    payload_json = Column(Text, nullable=False)
-    attempts = Column(Integer, default=1, nullable=False)
-    last_status_code = Column(Integer, nullable=True)
-    last_error = Column(Text, nullable=True)
-    status = Column(String(24), default="PENDING_RETRY", nullable=False, index=True)
-    created_at = Column(
+    request_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    method: Mapped[str] = mapped_column(String(16), nullable=False)
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    last_status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="PENDING_RETRY", nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         server_default=func.now(),
         nullable=False,
     )
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), onupdate=func.now(), nullable=True)

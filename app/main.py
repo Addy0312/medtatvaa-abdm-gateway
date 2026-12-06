@@ -11,8 +11,6 @@ from app.core.logging_config import configure_logging
 from app.core.middleware import SecurityHeadersMiddleware
 from app.core.security import verify_abdm_webhook_auth, verify_internal_api_key
 
-configure_logging(settings.LOG_LEVEL)
-
 # Import routers
 from app.api.v1.health import router as health_router
 from app.api.v1.patients import router as patients_router
@@ -28,11 +26,13 @@ from app.api.v3.hip_linking import router as v3_hip_linking_router
 from app.api.v3.consent import router as v3_consent_router
 from app.api.v3.data_flow import router as v3_data_flow_router
 
+configure_logging(settings.LOG_LEVEL)
+
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_fastapi_app: FastAPI):
     from app.core.database import engine, Base
-    import app.models.entities  # noqa: F401
+    from app.models import entities as _entities  # noqa: F401
     if settings.ENV.strip().lower() in {"local", "test"}:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
