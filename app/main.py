@@ -2,11 +2,13 @@
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from app.core.config import settings
 from app.core.exceptions import MedtatvaaBaseException
 from app.core.logging_config import configure_logging
+from app.core.middleware import SecurityHeadersMiddleware
 from app.core.security import verify_abdm_webhook_auth, verify_internal_api_key
 
 configure_logging(settings.LOG_LEVEL)
@@ -50,6 +52,17 @@ app = FastAPI(
     redoc_url="/redoc",
     lifespan=lifespan,
 )
+
+app.add_middleware(SecurityHeadersMiddleware)
+_cors_origins = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key", "x-idempotency-key"],
+    )
 
 
 @app.exception_handler(MedtatvaaBaseException)

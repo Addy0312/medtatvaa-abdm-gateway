@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.abdm.circuit_breaker import CircuitBreaker
 from app.abdm.session import AbdmSessionManager, session_manager
 from app.core.config import settings
 from app.core.exceptions import AbdmAuthFailedException
@@ -38,6 +39,10 @@ class AbdmClient:
         self.session_manager = session_mgr or session_manager
         self.base_url = settings.ABDM_BASE_URL.rstrip("/")
         self._http_client: Optional[httpx.AsyncClient] = None
+        self.circuit_breaker = CircuitBreaker(
+            failure_threshold=settings.ABDM_CIRCUIT_BREAKER_FAILURE_THRESHOLD,
+            recovery_seconds=settings.ABDM_CIRCUIT_BREAKER_RECOVERY_SECONDS,
+        )
 
     def _get_http_client(self) -> httpx.AsyncClient:
         if self._http_client is None or getattr(self._http_client, "is_closed", False):
@@ -84,6 +89,15 @@ class AbdmClient:
         path = endpoint if endpoint.startswith("/") else f"/{endpoint}"
         url = f"{self.base_url}{path}"
 
+        if not self.circuit_breaker.allow_request():
+            logger.warning("ABDM circuit breaker OPEN; fast-failing %s %s (request_id=%s)", method.upper(), path, req_id)
+            return {
+                "status_code": 503,
+                "error": "ABDM outbound circuit breaker is OPEN",
+                "error_code": "CIRCUIT_OPEN",
+                "request_id": req_id,
+            }
+
         try:
             token = await self.session_manager.get_valid_token()
             headers = self._build_headers(
@@ -122,6 +136,11 @@ class AbdmClient:
                 )
 
             status = response.status_code
+            if status >= 500:
+                self.circuit_breaker.record_failure()
+            else:
+                self.circuit_breaker.record_success()
+
             if status == 503:
                 snippet = (response.text or "")[:300]
                 logger.warning(
@@ -177,6 +196,7 @@ class AbdmClient:
                 "request_id": req_id,
             }
         except Exception as exc:
+            self.circuit_breaker.record_failure()
             logger.warning(
                 "ABDM v3 %s %s failed (request_id=%s, err_type=%s): %s",
                 method.upper(),
@@ -299,6 +319,7 @@ class AbdmClient:
                 "request_id": req_id,
             }
         except Exception as exc:
+            self.circuit_breaker.record_failure()
             logger.warning(
                 "HIU data push to %s failed (request_id=%s, err_type=%s): %s",
                 data_push_url,
