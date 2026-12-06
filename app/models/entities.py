@@ -181,3 +181,29 @@ class LinkToken(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class HealthInformationRequestRecord(Base):
+    """Persists inbound ABDM v3 Health Information Requests and their transfer lifecycle."""
+    __tablename__ = "health_information_requests"
+
+    id = Column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    abdm_request_id = Column(String(36), unique=True, nullable=False, index=True)
+    abdm_transaction_id = Column(String(64), nullable=False, index=True)
+    consent_id = Column(String(64), nullable=False, index=True)
+    data_push_url = Column(Text, nullable=False)
+    status = Column(String(32), default="RECEIVED", nullable=False)
+    entries_pushed = Column(Integer, default=0, nullable=False)
+    error_code = Column(String(64), nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)

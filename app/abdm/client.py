@@ -251,6 +251,67 @@ class AbdmClient:
             include_hip_id=False,
         )
 
+    async def post_hi_on_request(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/data-flow/v3/health-information/hip/on-request",
+            payload=payload,
+            include_hip_id=True,
+        )
+
+    async def post_hi_notify(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self.request_json(
+            method="POST",
+            endpoint="/api/hiecm/data-flow/v3/health-information/notify",
+            payload=payload,
+            include_hip_id=True,
+        )
+
+    async def push_encrypted_health_info(
+        self,
+        data_push_url: str,
+        payload: dict[str, Any],
+        request_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        req_id = request_id or str(uuid.uuid4())
+        headers = {
+            "Content-Type": "application/json",
+            "REQUEST-ID": req_id,
+            "TIMESTAMP": _utc_timestamp_ms(),
+        }
+        try:
+            client = self._get_http_client()
+            response = await client.post(
+                url=data_push_url,
+                json=payload,
+                headers=headers,
+                timeout=30.0,
+            )
+            body: Any = {}
+            if response.content:
+                try:
+                    body = response.json()
+                except Exception:
+                    body = {"raw": response.text[:300]}
+            return {
+                "status_code": response.status_code,
+                "body": body,
+                "request_id": req_id,
+            }
+        except Exception as exc:
+            logger.warning(
+                "HIU data push to %s failed (request_id=%s, err_type=%s): %s",
+                data_push_url,
+                req_id,
+                type(exc).__name__,
+                str(exc)[:300],
+            )
+            return {
+                "status_code": 503,
+                "error": str(exc),
+                "request_id": req_id,
+            }
+
     async def update_bridge_url(self, url: str) -> dict[str, Any]:
         return await self.request_json(
             method="PATCH",

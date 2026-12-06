@@ -19,6 +19,7 @@ from app.api.v3.discovery import router as v3_discovery_router
 from app.api.v3.linking import router as v3_linking_router
 from app.api.v3.hip_linking import router as v3_hip_linking_router
 from app.api.v3.consent import router as v3_consent_router
+from app.api.v3.data_flow import router as v3_data_flow_router
 
 
 @asynccontextmanager
@@ -93,6 +94,7 @@ app.include_router(v3_discovery_router)
 app.include_router(v3_linking_router)
 app.include_router(v3_hip_linking_router)
 app.include_router(v3_consent_router)
+app.include_router(v3_data_flow_router)
 
 
 @app.get("/")

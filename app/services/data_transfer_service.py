@@ -1,0 +1,427 @@
+"""ABDM v3 Health Information Request, FHIR Assembly, Fidelius Encryption, Data Push & Notify (Days 21-23)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.abdm.client import abdm_client
+from app.core.config import settings
+from app.models.entities import (
+    ConsentArtefactRecord,
+    DiagnosticReportStore,
+    HealthInformationRequestRecord,
+)
+from app.schemas.abdm.data_flow import (
+    DHPublicKey,
+    DataPushEntry,
+    DataPushPayload,
+    HINotificationBody,
+    HINotifier,
+    HIOnRequestAck,
+    HIStatusNotification,
+    HIStatusResponseItem,
+    HealthInformationNotifyPayload,
+    HealthInformationOnRequestPayload,
+    HealthInformationRequest,
+    KeyMaterial,
+)
+from app.schemas.abdm.discovery import ErrorRepresentation, GatewayResponseReference
+from app.schemas.canonical_report import CanonicalDiagnosticReportPayload
+from app.services.consent_service import ConsentService
+from app.services.fhir_builders import FhirBuilderConfig
+from app.services.fhir_bundle_assembler import FhirBundleConfig, build_diagnostic_report_bundle
+from app.services.fhir_validator import validate_document_bundle
+from app.services.fidelius_crypto import (
+    CRYPTO_ALG_ECDH,
+    CURVE_CURVE25519,
+    encrypt_data,
+)
+from app.services.fidelius_curve import (
+    FideliusCryptoError,
+    generate_key_material,
+    parse_nonce,
+    parse_public_key,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _default_builder_config() -> FhirBuilderConfig:
+    return FhirBuilderConfig(
+        facility_identifier_system="https://facility.medtatvaa.example/id",
+        patient_identifier_system="https://patient.medtatvaa.example/mrn",
+        practitioner_identifier_system="https://nmc.medtatvaa.example/reg",
+        abha_identifier_system="https://abha.abdm.gov.in/address",
+        practitioner_identifier_type="PRN",
+    )
+
+
+def _default_bundle_config() -> FhirBundleConfig:
+    return FhirBundleConfig(
+        bundle_identifier_system="https://bundle.medtatvaa.example/id",
+        report_identifier_system="https://report.medtatvaa.example/id",
+    )
+
+
+def _synthesize_report_pdf_bytes(payload: CanonicalDiagnosticReportPayload) -> bytes:
+    """Build a minimal valid PDF-1.4 document embedding report title & ID when no external PDF is stored."""
+    safe_title = payload.report.title.replace("(", "[").replace(")", "]")[:80]
+    safe_id = payload.report.local_report_id.replace("(", "[").replace(")", "]")[:40]
+    stream_text = f"BT /F1 12 Tf 40 160 Td ({safe_title} - {safe_id}) Tj ET"
+    return (
+        b"%PDF-1.4\n"
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R >>\nendobj\n"
+        + f"4 0 obj\n<< /Length {len(stream_text)} >>\nstream\n{stream_text}\nendstream\nendobj\n".encode("ascii")
+        + b"xref\n0 5\n0000000000 65535 f \n"
+        b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+    )
+
+
+class DataTransferService:
+    """Orchestrates ABDM v3 Health Information Request -> on-request -> encrypted push -> notify."""
+
+    @staticmethod
+    async def validate_and_ack_request(
+        db: AsyncSession,
+        request_id: UUID,
+        request: HealthInformationRequest,
+    ) -> tuple[HealthInformationOnRequestPayload, Optional[ConsentArtefactRecord], Optional[HealthInformationRequestRecord]]:
+        """
+        Day 21: Validates consent, dateRange, and HIU keyMaterial, persists HealthInformationRequestRecord,
+        and builds the outbound HealthInformationOnRequestPayload.
+        """
+        now_utc = datetime.now(timezone.utc)
+        response_ref = GatewayResponseReference(requestId=request_id)
+        hi_req = request.hiRequest
+        consent_id = hi_req.consent.id
+        req_id_str = str(request_id)
+
+        # Upsert/persist HI request tracking row
+        hi_record = (
+            await db.execute(
+                select(HealthInformationRequestRecord).where(
+                    HealthInformationRequestRecord.abdm_request_id == req_id_str
+                )
+            )
+        ).scalar_one_or_none()
+        if hi_record is None:
+            hi_record = HealthInformationRequestRecord(
+                abdm_request_id=req_id_str,
+                abdm_transaction_id=str(request.transactionId),
+                consent_id=consent_id,
+                data_push_url=hi_req.dataPushUrl,
+                status="RECEIVED",
+                entries_pushed=0,
+                created_at=now_utc,
+            )
+            try:
+                async with db.begin_nested():
+                    db.add(hi_record)
+                    await db.flush()
+            except IntegrityError:
+                hi_record = (
+                    await db.execute(
+                        select(HealthInformationRequestRecord).where(
+                            HealthInformationRequestRecord.abdm_request_id == req_id_str
+                        )
+                    )
+                ).scalar_one_or_none()
+
+        def _reject(code: str, message: str) -> tuple[HealthInformationOnRequestPayload, None, Optional[HealthInformationRequestRecord]]:
+            if hi_record is not None:
+                hi_record.status = "FAILED"
+                hi_record.error_code = code
+                hi_record.error_message = message
+            return (
+                HealthInformationOnRequestPayload(
+                    hiRequest=None,
+                    error=ErrorRepresentation(code=code, message=message),
+                    response=response_ref,
+                ),
+                None,
+                hi_record,
+            )
+
+        # 1. Validate active, unexpired GRANTED consent
+        consent = await ConsentService.get_valid_consent(db, consent_id)
+        if consent is None:
+            payload, _, rec = _reject("ABDM-1001", f"Consent '{consent_id}' is missing, revoked, expired, or not granted")
+            await db.commit()
+            return payload, None, rec
+
+        # 2. Validate requested dateRange overlaps consent permission dateRange
+        if consent.date_range_from and consent.date_range_to:
+            c_from = _to_utc(consent.date_range_from)
+            c_to = _to_utc(consent.date_range_to)
+            r_from = _to_utc(hi_req.dateRange.from_date)
+            r_to = _to_utc(hi_req.dateRange.to_date)
+            if r_to < c_from or r_from > c_to:
+                payload, _, rec = _reject("ABDM-1001", "Requested dateRange does not overlap consent permission dateRange")
+                await db.commit()
+                return payload, None, rec
+
+        # 3. Validate HIU KeyMaterial (ECDH / Curve25519 / non-expired / valid public point & nonce)
+        km = hi_req.keyMaterial
+        if km.cryptoAlg != CRYPTO_ALG_ECDH or km.curve != CURVE_CURVE25519:
+            payload, _, rec = _reject("ABDM-1102", f"Unsupported keyMaterial algorithm/curve: {km.cryptoAlg}/{km.curve}")
+            await db.commit()
+            return payload, None, rec
+
+        if _to_utc(km.dhPublicKey.expiry) <= now_utc:
+            payload, _, rec = _reject("ABDM-1102", "HIU dhPublicKey has expired")
+            await db.commit()
+            return payload, None, rec
+
+        try:
+            parse_public_key(km.dhPublicKey.keyValue)
+            parse_nonce(km.nonce)
+        except FideliusCryptoError as exc:
+            payload, _, rec = _reject("ABDM-1102", f"Invalid HIU keyMaterial: {exc}")
+            await db.commit()
+            return payload, None, rec
+
+        if hi_record is not None:
+            hi_record.status = "ACKNOWLEDGED"
+        await db.commit()
+
+        ack_payload = HealthInformationOnRequestPayload(
+            hiRequest=HIOnRequestAck(
+                transactionId=request.transactionId,
+                sessionStatus="ACKNOWLEDGED",
+            ),
+            error=None,
+            response=response_ref,
+        )
+        return ack_payload, consent, hi_record
+
+    @staticmethod
+    async def assemble_and_encrypt_entries(
+        db: AsyncSession,
+        request: HealthInformationRequest,
+        consent: ConsentArtefactRecord,
+        pdf_bytes_override: Optional[bytes] = None,
+    ) -> tuple[DataPushPayload, list[HIStatusResponseItem]]:
+        """
+        Day 22: Fetches canonical reports matching consented care contexts & date range,
+        assembles & strictly validates NRCeS FHIR R4 DocumentBundles, encrypts each entry
+        with Fidelius HKDF-SHA256 + AES-256-GCM, and builds DataPushPayload.
+        """
+        now_utc = datetime.now(timezone.utc)
+        care_contexts_raw = json.loads(consent.care_contexts or "[]")
+        consented_refs = [
+            item["careContextReference"]
+            for item in care_contexts_raw
+            if isinstance(item, dict) and item.get("careContextReference")
+        ]
+
+        stmt = select(DiagnosticReportStore).where(
+            DiagnosticReportStore.abha_address == (consent.abha_address or "").strip().lower(),
+        )
+        if consented_refs:
+            stmt = stmt.where(DiagnosticReportStore.care_context_reference.in_(consented_refs))
+
+        reports = list((await db.execute(stmt)).scalars().all())
+
+        req_from = _to_utc(request.hiRequest.dateRange.from_date)
+        req_to = _to_utc(request.hiRequest.dateRange.to_date)
+        if consent.date_range_from:
+            req_from = max(req_from, _to_utc(consent.date_range_from))
+        if consent.date_range_to:
+            req_to = min(req_to, _to_utc(consent.date_range_to))
+
+        hip_keys = generate_key_material()
+        hiu_km = request.hiRequest.keyMaterial
+        builder_cfg = _default_builder_config()
+        bundle_cfg = _default_bundle_config()
+
+        entries: list[DataPushEntry] = []
+        status_items: list[HIStatusResponseItem] = []
+
+        for rec in reports:
+            try:
+                canonical_dict = json.loads(rec.payload_json)
+                canonical_payload = CanonicalDiagnosticReportPayload.model_validate(canonical_dict)
+
+                # Normalize naive datetimes to UTC for FHIR R4 compatibility
+                study_dt = _to_utc(canonical_payload.study.study_date_time)
+                final_dt = _to_utc(canonical_payload.report.finalized_at)
+                if final_dt < req_from or study_dt > req_to:
+                    continue
+
+                if canonical_payload.study.study_date_time.tzinfo is None or canonical_payload.report.finalized_at.tzinfo is None:
+                    canonical_payload = canonical_payload.model_copy(
+                        update={
+                            "study": canonical_payload.study.model_copy(update={"study_date_time": study_dt}),
+                            "report": canonical_payload.report.model_copy(update={"finalized_at": final_dt}),
+                        }
+                    )
+
+                pdf_bytes = pdf_bytes_override or _synthesize_report_pdf_bytes(canonical_payload)
+                bundle = build_diagnostic_report_bundle(
+                    payload=canonical_payload,
+                    builder_config=builder_cfg,
+                    bundle_config=bundle_cfg,
+                    pdf_bytes=pdf_bytes,
+                    bundle_timestamp=now_utc,
+                )
+                validation = validate_document_bundle(bundle)
+                if not validation.is_valid:
+                    status_items.append(
+                        HIStatusResponseItem(
+                            careContextReference=rec.care_context_reference,
+                            hiStatus="ERRORED",
+                            description=f"FHIR validation failed: {validation.blocking_issues[0].code}",
+                        )
+                    )
+                    continue
+
+                bundle_json = json.dumps(bundle, separators=(",", ":"), ensure_ascii=False)
+                encrypted_b64 = encrypt_data(
+                    plaintext=bundle_json,
+                    sender_private_key_b64=hip_keys.private_key_b64,
+                    sender_nonce_b64=hip_keys.nonce_b64,
+                    receiver_public_key_b64=hiu_km.dhPublicKey.keyValue,
+                    receiver_nonce_b64=hiu_km.nonce,
+                )
+                checksum = hashlib.sha256(encrypted_b64.encode("ascii")).hexdigest()
+                entries.append(
+                    DataPushEntry(
+                        content=encrypted_b64,
+                        media="application/fhir+json",
+                        checksum=checksum,
+                        careContextReference=rec.care_context_reference,
+                    )
+                )
+                status_items.append(
+                    HIStatusResponseItem(
+                        careContextReference=rec.care_context_reference,
+                        hiStatus="OK",
+                        description="Delivered",
+                    )
+                )
+            except Exception as exc:
+                logger.exception("Failed assembling/encrypting report id=%s", rec.id)
+                status_items.append(
+                    HIStatusResponseItem(
+                        careContextReference=rec.care_context_reference,
+                        hiStatus="ERRORED",
+                        description=f"Processing error: {type(exc).__name__}",
+                    )
+                )
+
+        push_payload = DataPushPayload(
+            pageNumber=0,
+            pageCount=1,
+            transactionId=request.transactionId,
+            entries=entries,
+            keyMaterial=KeyMaterial(
+                cryptoAlg=CRYPTO_ALG_ECDH,
+                curve=CURVE_CURVE25519,
+                dhPublicKey=DHPublicKey(
+                    expiry=now_utc + timedelta(hours=1),
+                    parameters="Curve25519/32byte random key",
+                    keyValue=hip_keys.public_key_b64,
+                ),
+                nonce=hip_keys.nonce_b64,
+            ),
+        )
+        return push_payload, status_items
+
+    @staticmethod
+    def build_notify_payload(
+        request: HealthInformationRequest,
+        status_items: list[HIStatusResponseItem],
+        session_status: str,
+    ) -> HealthInformationNotifyPayload:
+        """Day 23: Builds outbound ABDM v3 Health Information transfer notification."""
+        return HealthInformationNotifyPayload(
+            notification=HINotificationBody(
+                consentId=request.hiRequest.consent.id,
+                transactionId=request.transactionId,
+                doneAt=datetime.now(timezone.utc),
+                notifier=HINotifier(type="HIP", id=settings.ABDM_HIP_ID),
+                statusNotification=HIStatusNotification(
+                    sessionStatus=session_status,
+                    hipId=settings.ABDM_HIP_ID,
+                    statusResponses=status_items,
+                ),
+            )
+        )
+
+    @classmethod
+    async def process_full_hi_request(
+        cls,
+        db: AsyncSession,
+        request_id: UUID,
+        request: HealthInformationRequest,
+    ) -> dict[str, Any]:
+        """Executes the full Day 21 -> 22 -> 23 HIP data transfer pipeline."""
+        ack_payload, consent, hi_record = await cls.validate_and_ack_request(db, request_id, request)
+        ack_res = await abdm_client.post_hi_on_request(ack_payload.model_dump(mode="json", exclude_none=True))
+
+        if consent is None or ack_payload.error is not None:
+            return {"stage": "on_request_rejected", "ack_res": ack_res}
+
+        push_payload, status_items = await cls.assemble_and_encrypt_entries(db, request, consent)
+
+        push_ok = True
+        push_res: dict[str, Any] = {"status_code": 200}
+        if push_payload.entries:
+            push_res = await abdm_client.push_encrypted_health_info(
+                data_push_url=request.hiRequest.dataPushUrl,
+                payload=push_payload.model_dump(mode="json"),
+            )
+            sc = int(push_res.get("status_code", 503))
+            push_ok = (200 <= sc < 300) and ("error" not in push_res)
+
+        if not push_ok:
+            for item in status_items:
+                if item.hiStatus == "OK":
+                    item.hiStatus = "ERRORED"
+                    item.description = f"HIU data push failed (HTTP {push_res.get('status_code', 503)})"
+
+        session_status = "TRANSFERRED" if (push_ok and any(i.hiStatus == "OK" for i in status_items)) else "FAILED"
+        if push_ok and not push_payload.entries:
+            # Valid consent with zero matching records in dateRange -> TRANSFERRED with empty statusResponses
+            session_status = "TRANSFERRED"
+
+        notify_payload = cls.build_notify_payload(
+            request=request,
+            status_items=status_items,
+            session_status=session_status,
+        )
+        notify_res = await abdm_client.post_hi_notify(notify_payload.model_dump(mode="json", exclude_none=True))
+
+        if hi_record is not None:
+            hi_record.entries_pushed = len(push_payload.entries) if push_ok else 0
+            hi_record.status = session_status
+            if not push_ok:
+                hi_record.error_code = f"PUSH_HTTP_{push_res.get('status_code', 503)}"
+                hi_record.error_message = str(push_res.get("error") or push_res.get("body") or "Push failed")[:500]
+            await db.commit()
+
+        return {
+            "stage": "completed",
+            "session_status": session_status,
+            "entries_pushed": len(push_payload.entries) if push_ok else 0,
+            "ack_res": ack_res,
+            "push_res": push_res,
+            "notify_res": notify_res,
+        }

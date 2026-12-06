@@ -21,6 +21,7 @@ CALLBACK_PATHS = [
     "/api/v3/hip/token/on-generate-token",
     "/api/v3/link/on_carecontext",
     "/api/v3/consent/request/hip/notify",
+    "/api/v3/hip/health-information/request",
 ]
 
 
