@@ -1,11 +1,15 @@
 # app/main.py
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from app.core.config import settings
 from app.core.exceptions import MedtatvaaBaseException
+from app.core.logging_config import configure_logging
+from app.core.security import verify_abdm_webhook_auth, verify_internal_api_key
+
+configure_logging(settings.LOG_LEVEL)
 
 # Import routers
 from app.api.v1.health import router as health_router
@@ -15,6 +19,7 @@ from app.api.v1.records import router as records_router
 from app.api.v1.transactions import router as transactions_router
 from app.api.v1.abha import router as abha_router
 from app.api.v1.hip_link import router as hip_link_router
+from app.api.v1.dlq import router as dlq_router
 from app.api.v3.discovery import router as v3_discovery_router
 from app.api.v3.linking import router as v3_linking_router
 from app.api.v3.hip_linking import router as v3_hip_linking_router
@@ -81,20 +86,23 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 
 # Register versioned internal API routers
+_internal_deps = [Depends(verify_internal_api_key)]
 app.include_router(health_router, prefix=settings.API_V1_STR)
-app.include_router(abha_router, prefix=settings.API_V1_STR)
-app.include_router(patients_router, prefix=settings.API_V1_STR)
-app.include_router(care_contexts_router, prefix=settings.API_V1_STR)
-app.include_router(hip_link_router, prefix=settings.API_V1_STR)
-app.include_router(records_router, prefix=settings.API_V1_STR)
-app.include_router(transactions_router, prefix=settings.API_V1_STR)
+app.include_router(abha_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
+app.include_router(patients_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
+app.include_router(care_contexts_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
+app.include_router(hip_link_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
+app.include_router(records_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
+app.include_router(transactions_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
+app.include_router(dlq_router, prefix=settings.API_V1_STR, dependencies=_internal_deps)
 
 # ABDM v3 Callbacks (served at the bridge URL registered with ABDM)
-app.include_router(v3_discovery_router)
-app.include_router(v3_linking_router)
-app.include_router(v3_hip_linking_router)
-app.include_router(v3_consent_router)
-app.include_router(v3_data_flow_router)
+_webhook_deps = [Depends(verify_abdm_webhook_auth)]
+app.include_router(v3_discovery_router, dependencies=_webhook_deps)
+app.include_router(v3_linking_router, dependencies=_webhook_deps)
+app.include_router(v3_hip_linking_router, dependencies=_webhook_deps)
+app.include_router(v3_consent_router, dependencies=_webhook_deps)
+app.include_router(v3_data_flow_router, dependencies=_webhook_deps)
 
 
 @app.get("/")

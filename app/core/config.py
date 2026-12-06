@@ -28,6 +28,28 @@ class Settings(BaseSettings):
     ABDM_HIP_ID: str = "SBX-FACILITY-001"
     LINK_OTP_TEST_VALUE: Optional[str] = None
 
+    # Security (Days 25 & 32)
+    INTERNAL_API_KEY: Optional[str] = None
+    ABDM_VERIFY_WEBHOOK_JWT: bool = False
+    ABDM_JWT_PUBLIC_KEY_PEM: Optional[str] = None
+    ABDM_JWT_SECRET: Optional[str] = None
+    ABDM_JWT_ISSUER: Optional[str] = None
+    ABDM_JWT_AUDIENCE: Optional[str] = None
+    ABDM_VERIFY_CONSENT_SIGNATURE: bool = False
+    ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM: Optional[str] = None
+    CORS_ALLOWED_ORIGINS: str = ""
+    MAX_REQUEST_BODY_BYTES: int = 15 * 1024 * 1024  # 15 MiB
+
+    # Outbound Retry & Circuit Breaker (Days 26 & 30)
+    ABDM_RETRY_MAX_ATTEMPTS: int = 3
+    ABDM_RETRY_BASE_DELAY_SECONDS: float = 0.25
+    ABDM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: int = 5
+    ABDM_CIRCUIT_BREAKER_RECOVERY_SECONDS: float = 30.0
+
+    # ABHA M1 v3 (Day 31)
+    ABHA_BASE_URL: str = "https://abhasbx.abdm.gov.in"
+    ABHA_USE_LIVE_SANDBOX: bool = False
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

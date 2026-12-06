@@ -10,6 +10,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.abdm.client import abdm_client
+from app.core.config import settings
+from app.core.exceptions import CallbackValidationFailedException
+from app.core.security import verify_consent_artefact_signature
 from app.models.entities import ConsentArtefactRecord
 from app.schemas.abdm.consent import (
     ConsentHipNotifyRequest,
@@ -78,6 +81,25 @@ class ConsentService:
                     ),
                     response=response_ref,
                 )
+
+            if settings.ABDM_VERIFY_CONSENT_SIGNATURE:
+                canonical_detail = json.dumps(
+                    notif.consentDetail.model_dump(mode="json", by_alias=True),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                try:
+                    verify_consent_artefact_signature(
+                        canonical_detail,
+                        notif.signature,
+                        public_key_pem=settings.ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM,
+                    )
+                except CallbackValidationFailedException as exc:
+                    return ConsentHipOnNotifyPayload(
+                        acknowledgement=None,
+                        error=ErrorRepresentation(code="ABDM-1001", message=exc.message),
+                        response=response_ref,
+                    )
 
             existing = (
                 await db.execute(

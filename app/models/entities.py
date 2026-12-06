@@ -207,3 +207,29 @@ class HealthInformationRequestRecord(Base):
         nullable=False,
     )
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
+
+
+class DeadLetterEvent(Base):
+    """Persists permanently or exhaustively failed outbound ABDM calls for inspection and manual replay."""
+    __tablename__ = "dead_letter_events"
+
+    id = Column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    request_id = Column(String(64), nullable=False, index=True)
+    method = Column(String(16), nullable=False)
+    endpoint = Column(Text, nullable=False)
+    payload_json = Column(Text, nullable=False)
+    attempts = Column(Integer, default=1, nullable=False)
+    last_status_code = Column(Integer, nullable=True)
+    last_error = Column(Text, nullable=True)
+    status = Column(String(24), default="PENDING_RETRY", nullable=False, index=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
