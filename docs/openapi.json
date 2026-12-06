@@ -25,6 +25,44 @@
         }
       }
     },
+    "/api/v1/health/live": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Kubernetes/Container Liveness Probe",
+        "operationId": "liveness_probe_api_v1_health_live_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Kubernetes/Container Readiness Probe",
+        "operationId": "readiness_probe_api_v1_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/abha/verify-or-link": {
       "post": {
         "tags": [
@@ -40,10 +78,28 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "description": "Unique client request ID",
               "title": "X-Idempotency-Key"
             },
             "description": "Unique client request ID"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "requestBody": {
@@ -88,15 +144,33 @@
         "summary": "Confirm Abha Otp",
         "description": "Step 2 (M1): Submit OTP to verify identity and retrieve patient profile.",
         "operationId": "confirm_abha_otp_api_v1_abha_confirm_otp_post",
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AbhaOtpConfirmRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -137,10 +211,28 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "description": "Unique client request key to prevent duplicate submissions",
               "title": "X-Idempotency-Key"
             },
             "description": "Unique client request key to prevent duplicate submissions"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "requestBody": {
@@ -192,10 +284,28 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "description": "Unique client request key",
               "title": "X-Idempotency-Key"
             },
             "description": "Unique client request key"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "requestBody": {
@@ -240,15 +350,53 @@
         "summary": "Trigger HIP-Initiated Linking for Registered Care Contexts",
         "description": "Initiates ABDM v3 HIP-initiated linking to push care contexts to a patient's ABHA address.",
         "operationId": "trigger_hip_link_api_v1_care_contexts_hip_link_post",
+        "parameters": [
+          {
+            "name": "x-idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional client idempotency key to prevent duplicate HIP link dispatches",
+              "title": "X-Idempotency-Key"
+            },
+            "description": "Optional client idempotency key to prevent duplicate HIP link dispatches"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/HipLinkTriggerRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -287,10 +435,28 @@
             "required": true,
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
               "description": "Unique client request ID to prevent duplicates",
               "title": "X-Idempotency-Key"
             },
             "description": "Unique client request ID to prevent duplicates"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "requestBody": {
@@ -354,6 +520,22 @@
               "type": "string",
               "title": "Transaction Id"
             }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -364,6 +546,193 @@
                 "schema": {
                   "$ref": "#/components/schemas/TransactionStatusResponse"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dlq": {
+      "get": {
+        "tags": [
+          "Operations - Dead Letter Queue"
+        ],
+        "summary": "List Dead-Letter Queue Events",
+        "operationId": "list_dlq_events_api_v1_dlq_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dlq/{event_id}/replay": {
+      "post": {
+        "tags": [
+          "Operations - Dead Letter Queue"
+        ],
+        "summary": "Replay a Dead-Letter Queue Event",
+        "operationId": "replay_dlq_event_api_v1_dlq__event_id__replay_post",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Event Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dlq/{event_id}/discard": {
+      "post": {
+        "tags": [
+          "Operations - Dead Letter Queue"
+        ],
+        "summary": "Discard a Dead-Letter Queue Event",
+        "operationId": "discard_dlq_event_api_v1_dlq__event_id__discard_post",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Event Id"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -428,6 +797,22 @@
                 }
               ],
               "title": "X-Hip-Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
             }
           }
         ],
@@ -512,6 +897,22 @@
               ],
               "title": "X-Hip-Id"
             }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "requestBody": {
@@ -594,6 +995,22 @@
                 }
               ],
               "title": "X-Hip-Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
             }
           }
         ],
@@ -678,6 +1095,22 @@
               ],
               "title": "X-Hip-Id"
             }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "requestBody": {
@@ -760,6 +1193,22 @@
                 }
               ],
               "title": "X-Hip-Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
             }
           }
         ],
@@ -844,6 +1293,22 @@
               ],
               "title": "X-Hip-Id"
             }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
           }
         ],
         "requestBody": {
@@ -852,6 +1317,105 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConsentHipNotifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v3/hip/health-information/request": {
+      "post": {
+        "tags": [
+          "ABDM v3 - Health Information Data Flow"
+        ],
+        "summary": "ABDM v3 Inbound: Health Information Request",
+        "operationId": "hip_health_information_request_api_v3_hip_health_information_request_post",
+        "parameters": [
+          {
+            "name": "REQUEST-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request-Id"
+            }
+          },
+          {
+            "name": "TIMESTAMP",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "X-HIP-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Hip-Id"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthInformationRequest"
               }
             }
           }
@@ -901,17 +1465,24 @@
         "properties": {
           "transaction_id": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Transaction Id",
             "description": "Transaction ID returned from verify-or-link",
-            "example": "gw_01J8K9..."
+            "examples": [
+              "gw_01J8K9..."
+            ]
           },
           "otp": {
             "type": "string",
             "maxLength": 6,
             "minLength": 6,
+            "pattern": "^\\d{6}$",
             "title": "Otp",
             "description": "6-digit verification OTP",
-            "example": "123456"
+            "examples": [
+              "123456"
+            ]
           }
         },
         "type": "object",
@@ -991,7 +1562,9 @@
             ],
             "title": "Action Required",
             "description": "Next client action, e.g. OTP_REQUIRED",
-            "example": "OTP_REQUIRED"
+            "examples": [
+              "OTP_REQUIRED"
+            ]
           },
           "message": {
             "type": "string",
@@ -1020,16 +1593,26 @@
         "properties": {
           "abha_address": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Abha Address",
             "description": "Patient ABHA Address",
-            "example": "sandbox-user@sbx"
+            "examples": [
+              "sandbox-user@sbx"
+            ]
           },
           "auth_mode": {
             "type": "string",
+            "enum": [
+              "MOBILE_OTP",
+              "AADHAAR_OTP"
+            ],
             "title": "Auth Mode",
             "description": "Authentication mode: MOBILE_OTP or AADHAAR_OTP",
             "default": "MOBILE_OTP",
-            "example": "MOBILE_OTP"
+            "examples": [
+              "MOBILE_OTP"
+            ]
           }
         },
         "type": "object",
@@ -1090,9 +1673,13 @@
         "properties": {
           "schema_version": {
             "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
             "title": "Schema Version",
             "default": "1.0",
-            "example": "1.0"
+            "examples": [
+              "1.0"
+            ]
           },
           "facility": {
             "$ref": "#/components/schemas/FacilityInfo"
@@ -1124,25 +1711,41 @@
         "properties": {
           "local_patient_id": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Local Patient Id",
-            "example": "P12345"
+            "examples": [
+              "P12345"
+            ]
           },
           "abha_address": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Abha Address",
-            "example": "patient@sbx"
+            "examples": [
+              "patient@sbx"
+            ]
           },
           "care_context_reference": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Care Context Reference",
             "description": "Study ID or Accession Number",
-            "example": "US-2026-0001"
+            "examples": [
+              "US-2026-0001"
+            ]
           },
           "display_name": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Display Name",
             "description": "Readable study label",
-            "example": "Ultrasound Abdomen - 31 Oct 2026"
+            "examples": [
+              "Ultrasound Abdomen - 31 Oct 2026"
+            ]
           }
         },
         "type": "object",
@@ -1290,6 +1893,7 @@
           },
           "consentId": {
             "type": "string",
+            "minLength": 1,
             "title": "Consentid"
           },
           "createdAt": {
@@ -1467,6 +2071,7 @@
           },
           "consentId": {
             "type": "string",
+            "minLength": 1,
             "title": "Consentid"
           },
           "consentDetail": {
@@ -1637,6 +2242,31 @@
         ],
         "title": "ConsentRequesterIdentifier"
       },
+      "DHPublicKey": {
+        "properties": {
+          "expiry": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expiry"
+          },
+          "parameters": {
+            "type": "string",
+            "title": "Parameters",
+            "default": "Curve25519/32byte random key"
+          },
+          "keyValue": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Keyvalue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expiry",
+          "keyValue"
+        ],
+        "title": "DHPublicKey"
+      },
       "ErrorResponse": {
         "properties": {
           "transaction_id": {
@@ -1658,12 +2288,16 @@
           "error_code": {
             "type": "string",
             "title": "Error Code",
-            "example": "ABHA_INVALID"
+            "examples": [
+              "ABHA_INVALID"
+            ]
           },
           "message": {
             "type": "string",
             "title": "Message",
-            "example": "The provided ABHA address does not exist."
+            "examples": [
+              "The provided ABHA address does not exist."
+            ]
           },
           "details": {
             "anyOf": [
@@ -1686,15 +2320,23 @@
         "properties": {
           "facility_id": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Facility Id",
             "description": "ABDM HFR Facility ID",
-            "example": "SBX-FACILITY-ID"
+            "examples": [
+              "SBX-FACILITY-ID"
+            ]
           },
           "name": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Name",
             "description": "Name of Clinic/Imaging Centre",
-            "example": "Demo Imaging Centre"
+            "examples": [
+              "Demo Imaging Centre"
+            ]
           }
         },
         "type": "object",
@@ -1703,6 +2345,66 @@
           "name"
         ],
         "title": "FacilityInfo"
+      },
+      "HIConsentReference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "HIConsentReference"
+      },
+      "HIDateRange": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "HIDateRange"
+      },
+      "HIRequestBody": {
+        "properties": {
+          "consent": {
+            "$ref": "#/components/schemas/HIConsentReference"
+          },
+          "dateRange": {
+            "$ref": "#/components/schemas/HIDateRange"
+          },
+          "dataPushUrl": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Datapushurl"
+          },
+          "keyMaterial": {
+            "$ref": "#/components/schemas/KeyMaterial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "consent",
+          "dateRange",
+          "dataPushUrl",
+          "keyMaterial"
+        ],
+        "title": "HIRequestBody"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1716,6 +2418,24 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HealthInformationRequest": {
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Transactionid"
+          },
+          "hiRequest": {
+            "$ref": "#/components/schemas/HIRequestBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transactionId",
+          "hiRequest"
+        ],
+        "title": "HealthInformationRequest"
       },
       "HipLinkTriggerRequest": {
         "properties": {
@@ -1800,6 +2520,34 @@
           "value"
         ],
         "title": "Identifier"
+      },
+      "KeyMaterial": {
+        "properties": {
+          "cryptoAlg": {
+            "type": "string",
+            "title": "Cryptoalg",
+            "default": "ECDH"
+          },
+          "curve": {
+            "type": "string",
+            "title": "Curve",
+            "default": "Curve25519"
+          },
+          "dhPublicKey": {
+            "$ref": "#/components/schemas/DHPublicKey"
+          },
+          "nonce": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Nonce"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dhPublicKey",
+          "nonce"
+        ],
+        "title": "KeyMaterial"
       },
       "LinkConfirmRequest": {
         "properties": {
@@ -2007,35 +2755,50 @@
         "properties": {
           "local_patient_id": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Local Patient Id",
             "description": "Local RIS/PACS Patient ID",
-            "example": "P12345"
+            "examples": [
+              "P12345"
+            ]
           },
           "abha_address": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Abha Address",
             "description": "Patient ABHA Address",
-            "example": "patient@sbx"
+            "examples": [
+              "patient@sbx"
+            ]
           },
           "name": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Name",
             "description": "Patient Full Name",
-            "example": "Test Patient"
+            "examples": [
+              "Test Patient"
+            ]
           },
           "gender": {
             "type": "string",
             "pattern": "^(M|F|O)$",
             "title": "Gender",
             "description": "M, F, or O",
-            "example": "F"
+            "examples": [
+              "F"
+            ]
           },
           "year_of_birth": {
             "type": "integer",
-            "maximum": 2026.0,
             "minimum": 1900.0,
             "title": "Year Of Birth",
-            "example": 1980
+            "examples": [
+              1980
+            ]
           }
         },
         "type": "object",
@@ -2052,31 +2815,46 @@
         "properties": {
           "local_patient_id": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Local Patient Id",
-            "example": "P12345"
+            "examples": [
+              "P12345"
+            ]
           },
           "abha_address": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Abha Address",
-            "example": "sandbox-user@sbx"
+            "examples": [
+              "sandbox-user@sbx"
+            ]
           },
           "name": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Name",
-            "example": "Test Patient"
+            "examples": [
+              "Test Patient"
+            ]
           },
           "gender": {
             "type": "string",
             "pattern": "^(M|F|O)$",
             "title": "Gender",
-            "example": "F"
+            "examples": [
+              "F"
+            ]
           },
           "year_of_birth": {
             "type": "integer",
-            "maximum": 2026.0,
             "minimum": 1900.0,
             "title": "Year Of Birth",
-            "example": 1980
+            "examples": [
+              1980
+            ]
           }
         },
         "type": "object",
@@ -2248,35 +3026,55 @@
         "properties": {
           "local_report_id": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Local Report Id",
-            "example": "RPT-0001"
+            "examples": [
+              "RPT-0001"
+            ]
           },
           "status": {
             "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
             "title": "Status",
             "default": "FINAL",
-            "example": "FINAL"
+            "examples": [
+              "FINAL"
+            ]
           },
           "title": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Title",
-            "example": "US Abdomen"
+            "examples": [
+              "US Abdomen"
+            ]
           },
           "findings": {
             "type": "string",
+            "minLength": 1,
             "title": "Findings",
-            "example": "Synthetic test findings only. Liver and kidneys appear normal."
+            "examples": [
+              "Synthetic test findings only. Liver and kidneys appear normal."
+            ]
           },
           "impression": {
             "type": "string",
+            "minLength": 1,
             "title": "Impression",
-            "example": "Synthetic test impression only. No focal abnormalities."
+            "examples": [
+              "Synthetic test impression only. No focal abnormalities."
+            ]
           },
           "finalized_at": {
             "type": "string",
             "format": "date-time",
             "title": "Finalized At",
-            "example": "2026-10-31T10:20:00+05:30"
+            "examples": [
+              "2026-10-31T10:20:00+05:30"
+            ]
           }
         },
         "type": "object",
@@ -2293,13 +3091,21 @@
         "properties": {
           "name": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Name",
-            "example": "Dr Test"
+            "examples": [
+              "Dr Test"
+            ]
           },
           "registration_number": {
             "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Registration Number",
-            "example": "TEST-REG-1234"
+            "examples": [
+              "TEST-REG-1234"
+            ]
           }
         },
         "type": "object",
@@ -2313,30 +3119,48 @@
         "properties": {
           "local_study_id": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Local Study Id",
-            "example": "US-2026-0001"
+            "examples": [
+              "US-2026-0001"
+            ]
           },
           "study_instance_uid": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Study Instance Uid",
-            "example": "1.2.840.113619.2.55.3.12345"
+            "examples": [
+              "1.2.840.113619.2.55.3.12345"
+            ]
           },
           "modality": {
             "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
             "title": "Modality",
             "default": "US",
-            "example": "US"
+            "examples": [
+              "US"
+            ]
           },
           "study_date_time": {
             "type": "string",
             "format": "date-time",
             "title": "Study Date Time",
-            "example": "2026-10-31T10:00:00+05:30"
+            "examples": [
+              "2026-10-31T10:00:00+05:30"
+            ]
           },
           "description": {
             "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
             "title": "Description",
-            "example": "Ultrasound Abdomen"
+            "examples": [
+              "Ultrasound Abdomen"
+            ]
           }
         },
         "type": "object",
@@ -2354,12 +3178,16 @@
             "type": "string",
             "title": "Transaction Id",
             "description": "Medtatvaa unique tracking UUID",
-            "example": "gw_01J8K9..."
+            "examples": [
+              "gw_01J8K9..."
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/TransactionStatus",
             "default": "PENDING",
-            "example": "PENDING"
+            "examples": [
+              "PENDING"
+            ]
           },
           "abdm_request_id": {
             "anyOf": [
@@ -2372,7 +3200,9 @@
             ],
             "title": "Abdm Request Id",
             "description": "Correlated ABDM Request ID",
-            "example": "c1a2b3..."
+            "examples": [
+              "c1a2b3..."
+            ]
           },
           "message": {
             "anyOf": [
@@ -2384,7 +3214,9 @@
               }
             ],
             "title": "Message",
-            "example": "Request accepted for processing"
+            "examples": [
+              "Request accepted for processing"
+            ]
           }
         },
         "type": "object",
@@ -2411,16 +3243,22 @@
           "transaction_id": {
             "type": "string",
             "title": "Transaction Id",
-            "example": "gw_01J8K9..."
+            "examples": [
+              "gw_01J8K9..."
+            ]
           },
           "operation_type": {
             "type": "string",
             "title": "Operation Type",
-            "example": "REPORT_SHARE"
+            "examples": [
+              "REPORT_SHARE"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/TransactionStatus",
-            "example": "COMPLETED"
+            "examples": [
+              "COMPLETED"
+            ]
           },
           "abdm_request_id": {
             "anyOf": [

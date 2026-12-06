@@ -1,0 +1,38 @@
+# Architecture Overview — Medtatvaa ABDM Gateway (v1.0.0)
+
+## 1. System Role & Scope
+The Medtatvaa ABDM Gateway is a standalone **Health Information Provider (HIP)** service bridging Medtatvaa's clinic ultrasound applications (**iMagic Neo** and **MistiqRad**) with the Ayushman Bharat Digital Mission (ABDM) v3 HIE-CM gateway.
+- **In scope**: M1 ABHA verification (mock active + live v3 RSA-OAEP client scaffolded), M2 discovery, user-initiated linking, HIP-initiated link-token linking, consent artefact management, NRCeS FHIR R4 6.5.0 DocumentBundle assembly & strict validation, Fidelius Weierstrass Curve25519 + HKDF-SHA256 + AES-256-GCM encryption, and ABDM v3 Health Information data transfer (`request` → `on-request` → encrypted `dataPushUrl` push → `notify`).
+- **Out of scope**: M3 (Health Information User / HIU).
+
+## 2. Architectural Decision Record: Direct Integration vs. Official NHA Wrapper
+- **Decision**: **Direct ABDM v3 Integration** (Option B) in Python/FastAPI.
+- **Rationale**:
+  1. Eliminates JVM/Java sidecar operational overhead alongside clinic Python/Docker stacks.
+  2. Provides full deterministic control over Medtatvaa's canonical ultrasound schema, NRCeS 6.5.0 FHIR validation, idempotency (`x-idempotency-key` / `REQUEST-ID`), and audit/DLQ persistence.
+  3. Implements NHA Fidelius Weierstrass Curve25519 (`0x04 || x || y`) + HKDF-SHA256 + AES-256-GCM natively in Python (`app/services/fidelius_curve.py`, `app/services/fidelius_crypto.py`).
+- **Action before production certification**: Obtain formal written sign-off from Medtatvaa engineering on Option B.
+
+## 3. High-Level Data Flow
+1. **Clinic → Gateway (`/api/v1`)**: Registers patient/care contexts and submits canonical ultrasound JSON (`POST /api/v1/records/diagnostic-report`) with `x-idempotency-key`.
+2. **ABDM → Gateway (`/api/v3`)**:
+   - `POST /api/v3/hip/patient/care-context/discover` → outbound `on-discover`
+   - `POST /api/v3/hip/link/care-context/init` & `confirm` → outbound `on-init` / `on-confirm`
+   - `POST /api/v3/hip/token/on-generate-token` & `/api/v3/link/on_carecontext` (HIP-initiated)
+   - `POST /api/v3/consent/request/hip/notify` → outbound `consent/v3/request/hip/on-notify`
+   - `POST /api/v3/hip/health-information/request` → outbound `on-request` → FHIR bundle assembly + validation + Fidelius AES-256-GCM encryption → push to HIU `dataPushUrl` → outbound `health-information/notify`.
+
+## 4. Persistence Model (Alembic Revisions `f5d1f786413e` → `20261206_0023`)
+- `gateway_transactions`: idempotent transaction state machine (`CREATED`, `PENDING`, `LINKED`, `SHARED`, `COMPLETED`, `FAILED_RETRYABLE`, `FAILED_FINAL`).
+- `care_contexts`: local patient/study references mapped to lowercased `abha_address`.
+- `link_sessions`: OTP sessions with 15-minute expiry and atomic 3-attempt lockout.
+- `link_tokens`: 180-day ABDM v3 HIP link tokens (evicted on `ABDM-1038`).
+- `consent_artefacts`: consent state machine (`REVOKED`/`EXPIRED`/`DENIED` are terminal and cannot be resurrected by replayed `GRANTED`).
+- `diagnostic_reports`: canonical ultrasound JSON keyed by `(abha_address, care_context_reference, local_report_id)`.
+- `health_information_requests`: HI request lifecycle & push counts.
+- `dead_letter_events`: failed outbound ABDM dispatches for operator inspection & replay.
+
+## 5. Resilience & Security Controls
+- **Inbound Auth**: Optional/configurable RS256/HS256 Bearer JWT verification on `/api/v3/*` (`ABDM_VERIFY_WEBHOOK_JWT`), RSA-SHA256 consent signature verification (`ABDM_VERIFY_CONSENT_SIGNATURE`), and constant-time `X-API-Key` enforcement on `/api/v1/*` (`INTERNAL_API_KEY`).
+- **Outbound Resilience**: Pooled `httpx.AsyncClient`, lock-protected 401 token invalidation, 3-state `CircuitBreaker`, exponential backoff retries, and persistent DLQ (`/api/v1/dlq`).
+- **Observability & Privacy**: Automatic `PhiSecretRedactionFilter` on root logger redacting Bearer tokens, `SBX_` secrets, ABHA addresses/numbers, OTPs, and mobiles; Kubernetes `/api/v1/health/live` & `/api/v1/health/ready` probes; security response headers and 15 MiB request body limit.

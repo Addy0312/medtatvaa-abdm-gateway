@@ -6,10 +6,13 @@ HIP side only. M1 (ABHA verification) is a working mock for now. M3 (HIU) is out
 
 ## Status
 
-- Days 1 to 19 of the 40-day plan are done, plus the migration of all M2 flows from ABDM v0.5 to v3: 396 tests passing.
-- Not started: Days 20 to 24 (encrypted data transfer end to end), hardening (Days 25 to 32), production prep and handover (Days 33 to 40).
-- Full project context, open issues and the remaining plan: [docs/HANDOVER.md](docs/HANDOVER.md).
-- Working rules for AI coding agents in this repo: [AGENTS.md](AGENTS.md).
+- **v1.0.0 roadmap complete (Days 1–40)**: Full ABDM v3 HIP lifecycle (discovery, user-initiated linking, HIP-initiated link-token linking, consent state machine, NRCeS FHIR R4 6.5.0 assembly & strict validator, Fidelius Curve25519 + HKDF-SHA256 + AES-256-GCM encryption, Health Information Request → encrypted data push → transfer notify), hardening (webhook JWT & consent signature auth, internal API-key auth, exponential backoff retry & DLQ, circuit breaker, health probes, PHI log masking, security headers, non-root multi-stage Docker), and handover docs.
+- Documentation:
+  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+  - [docs/INTEGRATION_GUIDE.md](docs/INTEGRATION_GUIDE.md)
+  - [docs/FHIR_MAPPING.md](docs/FHIR_MAPPING.md)
+  - [docs/CONFIGURATION_AND_RUNBOOK.md](docs/CONFIGURATION_AND_RUNBOOK.md)
+  - [docs/HANDOVER.md](docs/HANDOVER.md) and [AGENTS.md](AGENTS.md)
 
 ## Stack
 
