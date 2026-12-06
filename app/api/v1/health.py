@@ -24,13 +24,15 @@ async def health_check(db: AsyncSession = Depends(get_db)):
             detail={"status": "unhealthy", "database": "unreachable"},
         )
 
-    return {
+    payload: dict[str, object] = {
         "status": "healthy",
         "service": settings.PROJECT_NAME,
-        "version": settings.VERSION,
-        "environment": settings.ENV,
         "database": db_status,
     }
+    if settings.is_local_or_test():
+        payload["version"] = settings.VERSION
+        payload["environment"] = settings.ENV
+    return payload
 
 
 @router.get("/health/live", summary="Kubernetes/Container Liveness Probe")
@@ -38,7 +40,6 @@ async def liveness_probe():
     return {
         "status": "alive",
         "service": settings.PROJECT_NAME,
-        "version": settings.VERSION,
     }
 
 
@@ -54,8 +55,15 @@ async def readiness_probe(db: AsyncSession = Depends(get_db)):
         )
 
     cb = abdm_client.circuit_breaker.snapshot()
-    return {
+    response_body: dict[str, object] = {
         "status": "ready" if cb["state"] != "OPEN" else "degraded",
         "database": "connected",
-        "abdm_circuit_breaker": cb,
     }
+    if settings.is_local_or_test():
+        response_body["abdm_circuit_breaker"] = cb
+    if cb["state"] == "OPEN":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=response_body,
+        )
+    return response_body

@@ -120,14 +120,14 @@ async def test_webhook_jwt_and_internal_api_key_enforcement(client: AsyncClient)
         patch.object(settings, "ABDM_VERIFY_WEBHOOK_JWT", True),
         patch.object(settings, "ABDM_JWT_SECRET", secret),
     ):
-        # Missing Bearer -> 400 CALLBACK_VALIDATION_FAILED
+        # Missing Bearer -> 401 ABDM_AUTH_FAILED
         r_no_auth = await client.post(
             "/api/v3/consent/request/hip/notify",
             json={"notification": {"status": "REQUESTED", "consentId": "c-jwt-1"}},
             headers={"REQUEST-ID": str(uuid.uuid4())},
         )
-        assert r_no_auth.status_code == 400
-        assert r_no_auth.json()["error_code"] == "CALLBACK_VALIDATION_FAILED"
+        assert r_no_auth.status_code == 401
+        assert r_no_auth.json()["error_code"] == "ABDM_AUTH_FAILED"
 
         # Valid Bearer -> 202
         with patch("app.api.v3.consent._handle_consent_notify_background", new_callable=AsyncMock):

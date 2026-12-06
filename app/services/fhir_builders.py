@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 import json
 import re
@@ -41,6 +41,19 @@ SNOMED_ULTRASONOGRAPHY = {
     "system": SNOMED_SYSTEM,
     "code": "16310003",
     "display": "Ultrasonography",
+}
+
+MODALITY_SNOMED_MAP: dict[str, dict[str, str]] = {
+    "US": SNOMED_ULTRASONOGRAPHY,
+    "CT": {"system": SNOMED_SYSTEM, "code": "77477000", "display": "Computerized axial tomography"},
+    "MR": {"system": SNOMED_SYSTEM, "code": "113091000", "display": "Magnetic resonance imaging"},
+    "CR": {"system": SNOMED_SYSTEM, "code": "363680008", "display": "Radiographic imaging procedure"},
+    "DX": {"system": SNOMED_SYSTEM, "code": "363680008", "display": "Radiographic imaging procedure"},
+    "XA": {"system": SNOMED_SYSTEM, "code": "77343006", "display": "Angiography"},
+    "NM": {"system": SNOMED_SYSTEM, "code": "372073005", "display": "Nuclear medicine procedure"},
+    "PT": {"system": SNOMED_SYSTEM, "code": "82918005", "display": "Positron emission tomography"},
+    "MG": {"system": SNOMED_SYSTEM, "code": "71651007", "display": "Mammography"},
+    "OT": {"system": SNOMED_SYSTEM, "code": "363679005", "display": "Imaging"},
 }
 
 ObservationKind = Literal["findings", "impression"]
@@ -173,12 +186,13 @@ def _validate_payload(payload: CanonicalDiagnosticReportPayload) -> None:
     _require_non_blank_exact(payload.patient.name, "patient.name")
     if payload.patient.gender not in _GENDER_MAP:
         raise ValueError(f"Unsupported patient.gender: {payload.patient.gender!r}.")
-    if payload.patient.year_of_birth < 1900 or payload.patient.year_of_birth > 9999:
+    current_year = datetime.now(timezone.utc).year
+    if payload.patient.year_of_birth < 1900 or payload.patient.year_of_birth > current_year:
         raise ValueError(f"Invalid patient.year_of_birth: {payload.patient.year_of_birth!r}.")
 
     modality = _require_non_blank_exact(payload.study.modality, "study.modality").strip().upper()
-    if modality != "US":
-        raise ValueError(f"Unsupported study.modality {payload.study.modality!r}; only 'US' is supported.")
+    if modality not in MODALITY_SNOMED_MAP:
+        raise ValueError(f"Unsupported study.modality {payload.study.modality!r}; allowed: {sorted(MODALITY_SNOMED_MAP)}.")
     _require_non_blank_exact(payload.study.local_study_id, "study.local_study_id")
     _require_non_blank_exact(payload.study.study_instance_uid, "study.study_instance_uid")
     _require_non_blank_exact(payload.study.description, "study.description")
@@ -306,7 +320,8 @@ def build_patient_resource(
         }
     ]
 
-    if config.abha_identifier_system is not None and (payload.patient.abha_address or "").strip():
+    cleaned_abha = (payload.patient.abha_address or "").strip()
+    if config.abha_identifier_system is not None and cleaned_abha:
         identifiers.append(
             {
                 "type": {
@@ -320,7 +335,7 @@ def build_patient_resource(
                     "text": "ABHA address",
                 },
                 "system": config.abha_identifier_system,
-                "value": payload.patient.abha_address,
+                "value": cleaned_abha,
             }
         )
 
@@ -515,7 +530,7 @@ def _build_ultrasound_observation(
         ],
         "valueString": narrative_text,
         "method": {
-            "coding": [dict(SNOMED_ULTRASONOGRAPHY)],
+            "coding": [dict(MODALITY_SNOMED_MAP[payload.study.modality.strip().upper()])],
         },
     }
 

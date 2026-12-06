@@ -32,6 +32,11 @@ def run_migrations_and_start_server() -> None:
         "--port",
         port,
     ]
+    if os.environ.get("PROXY_HEADERS", "").strip().lower() in {"1", "true", "yes"}:
+        uvicorn_cmd.append("--proxy-headers")
+        forwarded_ips = os.environ.get("FORWARDED_ALLOW_IPS", "").strip()
+        if forwarded_ips:
+            uvicorn_cmd.extend(["--forwarded-allow-ips", forwarded_ips])
 
     print(f"\n[2/2] Starting Uvicorn API server on {host}:{port}...")
     sys.stdout.flush()

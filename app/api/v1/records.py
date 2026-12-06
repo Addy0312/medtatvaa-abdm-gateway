@@ -1,11 +1,13 @@
 # app/api/v1/records.py
 import uuid
-from fastapi import APIRouter, Depends, Header, Response, status
+from typing import Optional
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
-from app.models.entities import CareContextRecord, TransactionStatus
+from app.models.entities import CareContextRecord, DiagnosticReportStore, TransactionStatus
 from app.schemas.canonical_report import CanonicalDiagnosticReportPayload
 from app.schemas.transaction import ErrorResponse, TransactionResponse
 from app.services.diagnostic_report_service import (
@@ -31,6 +33,40 @@ def _conflict_response(
         details=details,
     ).model_dump(mode="json")
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=body)
+
+
+@router.get("/diagnostic-reports", summary="List Stored Diagnostic Reports (Metadata Only)")
+async def list_diagnostic_reports(
+    care_context_reference: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(
+        DiagnosticReportStore.id,
+        DiagnosticReportStore.care_context_reference,
+        DiagnosticReportStore.local_report_id,
+        DiagnosticReportStore.gateway_transaction_id,
+        DiagnosticReportStore.created_at,
+    ).order_by(DiagnosticReportStore.created_at.desc())
+    if care_context_reference:
+        stmt = stmt.where(DiagnosticReportStore.care_context_reference == care_context_reference.strip())
+    rows = (await db.execute(stmt.offset(offset).limit(limit))).all()
+    return {
+        "count": len(rows),
+        "offset": offset,
+        "limit": limit,
+        "reports": [
+            {
+                "id": r[0],
+                "care_context_reference": r[1],
+                "local_report_id": r[2],
+                "gateway_transaction_id": r[3],
+                "created_at": r[4].isoformat() if r[4] else None,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.post(
@@ -119,8 +155,6 @@ async def submit_diagnostic_report(
                 details={
                     "care_context_reference": payload.study.local_study_id,
                     "local_report_id": payload.report.local_report_id,
-                    "abha_address": payload.patient.abha_address,
-                    "local_patient_id": payload.patient.local_patient_id,
                 },
             )
 
@@ -215,7 +249,6 @@ async def submit_diagnostic_report(
             details={
                 "care_context_reference": payload.study.local_study_id,
                 "local_report_id": payload.report.local_report_id,
-                "abha_address": payload.patient.abha_address,
             },
         )
     except Exception:

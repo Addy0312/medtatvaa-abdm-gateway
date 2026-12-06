@@ -1,13 +1,17 @@
 # app/api/v3/data_flow.py
 import logging
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
-from sqlalchemy import or_, select, update
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, status
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v3._common import (
+    claim_v3_callback_transaction,
+    compute_request_hash,
+    validate_v3_headers,
+)
 from app.core.database import AsyncSessionLocal, get_db
 from app.models.entities import GatewayTransaction, TransactionStatus
 from app.schemas.abdm.data_flow import HealthInformationRequest
@@ -27,17 +31,26 @@ async def _handle_hi_request_background(
             outcome = await DataTransferService.process_full_hi_request(db, request_id, request_data)
             stage = outcome.get("stage")
             session_status = outcome.get("session_status")
+            tx_values: dict[str, Any] = {}
             if stage == "on_request_rejected":
-                tx_status = TransactionStatus.FAILED_FINAL
-            elif session_status == "TRANSFERRED":
-                tx_status = TransactionStatus.SHARED
+                tx_values = {
+                    "status": TransactionStatus.FAILED_FINAL,
+                    "last_error_code": outcome.get("error_code") or "ON_REQUEST_REJECTED",
+                    "last_provider_error": str(outcome.get("error_message") or "HI request rejected")[:500],
+                }
+            elif stage == "completed" and session_status == "TRANSFERRED":
+                tx_values = {"status": TransactionStatus.SHARED}
             else:
-                tx_status = TransactionStatus.FAILED_RETRYABLE
+                tx_values = {
+                    "status": TransactionStatus.FAILED_RETRYABLE,
+                    "last_error_code": outcome.get("error_code") or "HI_TRANSFER_FAILED",
+                    "last_provider_error": str(outcome.get("error_message") or "HI transfer failed")[:500],
+                }
 
             await db.execute(
                 update(GatewayTransaction)
                 .where(GatewayTransaction.idempotency_key == req_id_str)
-                .values(status=tx_status)
+                .values(**tx_values)
             )
             await db.commit()
         except Exception as exc:
@@ -71,48 +84,14 @@ async def hip_health_information_request(
     x_hip_id: Optional[str] = Header(default=None, alias="X-HIP-ID"),
     db: AsyncSession = Depends(get_db),
 ):
-    _ = (timestamp, x_hip_id)
-    req_id_str = str(request_id)
-    tx = GatewayTransaction(
+    validate_v3_headers(x_hip_id=x_hip_id, timestamp=timestamp)
+    should_enqueue = await claim_v3_callback_transaction(
+        db,
+        req_id_str=str(request_id),
         operation_type="HI_REQUEST",
-        status=TransactionStatus.CREATED,
-        abdm_request_id=req_id_str,
+        request_hash=compute_request_hash(request_data),
         abdm_transaction_id=str(request_data.transactionId),
-        idempotency_key=req_id_str,
     )
-    db.add(tx)
-    try:
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        existing_tx = (
-            await db.execute(
-                select(GatewayTransaction).where(
-                    or_(
-                        GatewayTransaction.idempotency_key == req_id_str,
-                        GatewayTransaction.abdm_request_id == req_id_str,
-                    )
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_tx is None:
-            raise
-        if existing_tx.operation_type == "HI_REQUEST":
-            if existing_tx.status == TransactionStatus.FAILED_RETRYABLE:
-                existing_tx.status = TransactionStatus.PENDING
-                existing_tx.retry_count = (existing_tx.retry_count or 0) + 1
-                await db.commit()
-                background_tasks.add_task(_handle_hi_request_background, request_id, request_data)
-            return {"status": "ACCEPTED"}
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "transaction_id": existing_tx.gateway_transaction_id,
-                "status": "FAILED_FINAL",
-                "error_code": "IDEMPOTENCY_OPERATION_CONFLICT",
-                "message": "Idempotency key already exists for a different operation type.",
-            },
-        )
-
-    background_tasks.add_task(_handle_hi_request_background, request_id, request_data)
+    if should_enqueue:
+        background_tasks.add_task(_handle_hi_request_background, request_id, request_data)
     return {"status": "ACCEPTED"}

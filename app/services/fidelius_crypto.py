@@ -73,6 +73,8 @@ def derive_aes_key_and_iv(
     if not isinstance(shared_secret, (bytes, bytearray)) or len(shared_secret) != 32:
         raise FideliusEncryptionError("Shared secret must be exactly 32 bytes.")
     xored = xor_nonces(sender_nonce, receiver_nonce)
+    if all(b == 0 for b in xored):
+        raise FideliusEncryptionError("Sender and receiver nonces must not be identical (all-zero XOR).")
     salt = xored[:SALT_LEN]
     iv = xored[SALT_LEN : SALT_LEN + IV_LEN]
     hkdf = HKDF(

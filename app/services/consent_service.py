@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,15 +32,13 @@ class ConsentService:
         db: AsyncSession,
         request_id: UUID,
         request: ConsentHipNotifyRequest,
+        raw_consent_detail_json: Optional[str] = None,
     ) -> ConsentHipOnNotifyPayload:
         """
         Processes an inbound ABDM v3 consent notification and builds the on-notify payload.
 
-        Note: Cryptographic signature verification on ABDM consent notifications is not
-        implemented yet.
-
-        - GRANTED: Validates consentDetail and consentId consistency, then creates or updates
-          ConsentArtefactRecord.
+        - GRANTED: Validates consentDetail, HIP ID, optional RSA signature, and consentId consistency,
+          then creates or atomically updates ConsentArtefactRecord (never overwriting terminal states).
         - REVOKED / EXPIRED: Updates an existing record; returns ABDM-1001 if unknown.
         - DENIED: Updates an existing record to DENIED if present, otherwise acknowledges without
           creating a record.
@@ -82,15 +80,27 @@ class ConsentService:
                     response=response_ref,
                 )
 
+            if notif.consentDetail.hip and notif.consentDetail.hip.id:
+                hip_id = notif.consentDetail.hip.id.strip()
+                if hip_id and hip_id != settings.ABDM_HIP_ID and not settings.is_local_or_test():
+                    return ConsentHipOnNotifyPayload(
+                        acknowledgement=None,
+                        error=ErrorRepresentation(
+                            code="ABDM-1001",
+                            message=f"Consent HIP ID '{hip_id}' does not match this HIP.",
+                        ),
+                        response=response_ref,
+                    )
+
             if settings.ABDM_VERIFY_CONSENT_SIGNATURE:
-                canonical_detail = json.dumps(
+                signed_payload = raw_consent_detail_json or json.dumps(
                     notif.consentDetail.model_dump(mode="json", by_alias=True),
                     sort_keys=True,
                     separators=(",", ":"),
                 )
                 try:
                     verify_consent_artefact_signature(
-                        canonical_detail,
+                        signed_payload,
                         notif.signature,
                         public_key_pem=settings.ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM,
                     )
@@ -137,15 +147,34 @@ class ConsentService:
                         ),
                         response=response_ref,
                     )
-                existing.status = status_val
-                existing.abha_address = detail.patient.id.strip().lower()
-                existing.care_contexts = care_contexts_json
-                existing.hi_types = hi_types_json
-                existing.date_range_from = from_dt
-                existing.date_range_to = to_dt
-                existing.data_erase_at = erase_dt
-                existing.raw_consent_detail = raw_json
+                # Atomic conditional UPDATE prevents a concurrent REVOKED/EXPIRED from being overwritten by GRANTED
+                upd_res = await db.execute(
+                    update(ConsentArtefactRecord)
+                    .where(
+                        ConsentArtefactRecord.consent_id == consent_id,
+                        ConsentArtefactRecord.status.notin_(["REVOKED", "EXPIRED", "DENIED"]),
+                    )
+                    .values(
+                        status=status_val,
+                        abha_address=detail.patient.id.strip().lower(),
+                        care_contexts=care_contexts_json,
+                        hi_types=hi_types_json,
+                        date_range_from=from_dt,
+                        date_range_to=to_dt,
+                        data_erase_at=erase_dt,
+                        raw_consent_detail=raw_json,
+                    )
+                )
                 await db.commit()
+                if (upd_res.rowcount or 0) == 0:
+                    return ConsentHipOnNotifyPayload(
+                        acknowledgement=None,
+                        error=ErrorRepresentation(
+                            code="ABDM-1001",
+                            message=f"Consent '{consent_id}' transitioned to a terminal state concurrently and cannot be re-granted",
+                        ),
+                        response=response_ref,
+                    )
             else:
                 record = ConsentArtefactRecord(
                     consent_id=consent_id,
@@ -235,7 +264,7 @@ class ConsentService:
             CONSENT_ON_NOTIFY_PATH,
             payload.response.requestId,
         )
-        return await abdm_client.post_consent_on_notify(payload.model_dump(mode="json"))
+        return await abdm_client.post_consent_on_notify(payload.model_dump(mode="json", exclude_none=True))
 
     @staticmethod
     async def get_valid_consent(db: AsyncSession, consent_id: str) -> Optional[ConsentArtefactRecord]:

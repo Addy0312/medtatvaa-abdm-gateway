@@ -479,6 +479,39 @@ def _validate_narrative(
             d_path,
             f"Narrative root element must be <div xmlns=\"http://www.w3.org/1999/xhtml\">, got {root.tag!r}.",
         )
+        return
+
+    forbidden_tags = {"script", "iframe", "object", "embed", "style", "form", "input", "button", "link", "meta"}
+    for elem in root.iter():
+        local_tag = elem.tag.split("}", 1)[-1].lower() if isinstance(elem.tag, str) else ""
+        if local_tag in forbidden_tags:
+            engine.add(
+                "NARRATIVE_FORBIDDEN_TAG",
+                d_path,
+                f"Narrative XHTML must not contain <{local_tag}> elements.",
+                force_error=True,
+            )
+        for attr_name, attr_val in elem.attrib.items():
+            attr_lower = attr_name.split("}", 1)[-1].lower()
+            val_lower = (attr_val or "").strip().lower()
+            if attr_lower.startswith("on"):
+                engine.add(
+                    "NARRATIVE_FORBIDDEN_ATTR",
+                    d_path,
+                    f"Narrative XHTML must not contain event handler attribute '{attr_lower}'.",
+                    force_error=True,
+                )
+            elif attr_lower in {"href", "src", "xlink:href"} and (
+                val_lower.startswith("javascript:")
+                or val_lower.startswith("vbscript:")
+                or val_lower.startswith("data:")
+            ):
+                engine.add(
+                    "NARRATIVE_FORBIDDEN_URI",
+                    d_path,
+                    f"Narrative XHTML attribute '{attr_lower}' must not use active URI schemes.",
+                    force_error=True,
+                )
 
 
 def _collect_all_references(
@@ -756,7 +789,13 @@ def _validate_composition(
         )
 
     ref_str = entry0.get("reference")
-    if isinstance(ref_str, str) and ref_str in full_url_to_resource:
+    if not isinstance(ref_str, str) or not ref_str.strip():
+        engine.add(
+            "REFERENCE_MISSING",
+            f"{e0_path}.reference",
+            "Section entry must contain a non-empty 'reference' pointing to a DiagnosticReport.",
+        )
+    elif ref_str in full_url_to_resource:
         target = full_url_to_resource[ref_str]
         if target.get("resourceType") != "DiagnosticReport" or ref_str not in dr_full_urls:
             engine.add(
@@ -1246,6 +1285,12 @@ def validate_document_bundle(
                 "Bundle.meta.versionId",
                 "Bundle.meta.versionId must be a non-empty string.",
             )
+        if not _is_valid_instant(meta.get("lastUpdated")):
+            engine.add(
+                "BUNDLE_META_LAST_UPDATED_INVALID",
+                "Bundle.meta.lastUpdated",
+                f"Bundle.meta.lastUpdated must be a valid FHIR instant, got {meta.get('lastUpdated')!r}.",
+            )
         profiles = meta.get("profile")
         if profiles != [DOCUMENT_BUNDLE_PROFILE]:
             engine.add(
@@ -1386,6 +1431,8 @@ def validate_document_bundle(
                 f"{epath}.fullUrl",
                 f"Entry fullUrl {full_url!r} must match urn:uuid:<lowercase-uuid>.",
             )
+            # Still include in parsed_entries so per-resource profile validators run even when fullUrl is invalid.
+            parsed_entries.append((idx, full_url if isinstance(full_url, str) else "", resource))
         else:
             if has_valid_id and full_url != f"urn:uuid:{rid}":
                 engine.add(
@@ -1399,9 +1446,10 @@ def validate_document_bundle(
                     f"{epath}.fullUrl",
                     f"Duplicate entry fullUrl {full_url!r}.",
                 )
-            seen_full_urls.add(full_url)
-            full_url_to_resource[full_url] = resource
-            full_url_to_entry_path[full_url] = epath
+            else:
+                seen_full_urls.add(full_url)
+                full_url_to_resource[full_url] = resource
+                full_url_to_entry_path[full_url] = epath
             parsed_entries.append((idx, full_url, resource))
             if rtype == "Composition":
                 composition_full_urls.append(full_url)

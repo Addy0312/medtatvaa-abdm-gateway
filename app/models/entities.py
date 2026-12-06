@@ -32,6 +32,7 @@ class GatewayTransaction(Base):
     abdm_request_id: Mapped[Optional[str]] = mapped_column(String(36), unique=True, nullable=True, index=True)
     abdm_transaction_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     operation_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    request_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default=TransactionStatus.CREATED, nullable=False)
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_error_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -72,8 +73,9 @@ class LinkSession(Base):
     transaction_id: Mapped[str] = mapped_column(String(64), nullable=False)
     abha_address: Mapped[str] = mapped_column(String(128), nullable=False)
     patient_reference: Mapped[str] = mapped_column(String(64), nullable=False)
+    patient_display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     care_contexts: Mapped[str] = mapped_column(Text, nullable=False)
-    otp: Mapped[str] = mapped_column(String(16), nullable=False)
+    otp: Mapped[str] = mapped_column(String(64), nullable=False)
     is_confirmed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -226,10 +228,36 @@ class DeadLetterEvent(Base):
     method: Mapped[str] = mapped_column(String(16), nullable=False)
     endpoint: Mapped[str] = mapped_column(Text, nullable=False)
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    include_hip_id: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    headers_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     last_status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="PENDING_RETRY", nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
+
+
+class PatientRecord(Base):
+    """Persists registered Medtatvaa patients for discovery, linking display names, and internal lookups."""
+    __tablename__ = "patients"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    local_patient_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    abha_address: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    gender: Mapped[str] = mapped_column(String(8), nullable=False)
+    year_of_birth: Mapped[int] = mapped_column(Integer, nullable=False)
+    mobile: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

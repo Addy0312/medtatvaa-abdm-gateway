@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 import uuid
 
 import pytest
@@ -19,7 +19,7 @@ from app.abdm.session import AbdmSessionManager
 from app.core.database import Base, get_db
 from app.core.exceptions import AbdmAuthFailedException
 from app.main import app
-from app.models.entities import CareContextRecord, ConsentArtefactRecord, GatewayTransaction, LinkSession, TransactionStatus
+from app.models.entities import CareContextRecord, GatewayTransaction, LinkSession, TransactionStatus
 from app.schemas.abdm.consent import ConsentHipNotifyRequest
 from app.schemas.abdm.hip_linking import CallbackResponseRef, OnCareContextCallback, OnGenerateTokenCallback
 from app.schemas.abdm.linking import CareContextRef, LinkInitRequest, PatientLinkInitQuery

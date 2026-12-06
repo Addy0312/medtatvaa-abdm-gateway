@@ -1,9 +1,12 @@
+import os
 import httpx
 import uuid
 import time
 from datetime import datetime, timezone
 
-GATEWAY_BASE_URL = "http://localhost:8000/api/v1"
+GATEWAY_BASE_URL = os.environ.get("GATEWAY_BASE_URL", "http://localhost:8000/api/v1")
+INTERNAL_API_KEY = os.environ.get("INTERNAL_API_KEY", "").strip()
+
 
 def run_unified_clinical_simulation():
     print("=" * 68)
@@ -13,8 +16,9 @@ def run_unified_clinical_simulation():
     patient_abha = "sandbox-user@sbx"
     test_otp = "123456"
     study_id = f"US-{uuid.uuid4().hex[:6].upper()}"
+    default_headers = {"X-API-Key": INTERNAL_API_KEY} if INTERNAL_API_KEY else {}
 
-    with httpx.Client(base_url=GATEWAY_BASE_URL, timeout=10.0) as client:
+    with httpx.Client(base_url=GATEWAY_BASE_URL, headers=default_headers, timeout=10.0, trust_env=False) as client:
 
         # -------------------------------------------------------------
         # STEP 1: M1 - Initiate ABHA Identity Verification

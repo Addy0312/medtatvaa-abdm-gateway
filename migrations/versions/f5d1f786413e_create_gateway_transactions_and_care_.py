@@ -1,7 +1,7 @@
 """create gateway transactions and care contexts tables
 
 Revision ID: f5d1f786413e
-Revises: 
+Revises:
 Create Date: 2026-11-11 17:08:18.955310
 
 """

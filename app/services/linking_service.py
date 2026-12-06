@@ -1,4 +1,5 @@
 # app/services/linking_service.py
+import hashlib
 import hmac
 import json
 import logging
@@ -7,12 +8,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.abdm.client import abdm_client
 from app.core.config import settings
-from app.models.entities import CareContextRecord, LinkSession
+from app.models.entities import CareContextRecord, LinkSession, PatientRecord
 from app.schemas.abdm.discovery import (
     CareContextRepresentation,
     ErrorRepresentation,
@@ -29,9 +30,6 @@ from app.schemas.abdm.linking import (
 )
 from app.services.otp_sender import send_link_otp
 
-# Exact LinkSession column addition needed in app/models/entities.py (and DB migration):
-# attempts = Column(Integer, default=0, nullable=False)
-
 logger = logging.getLogger(__name__)
 
 MAX_OTP_ATTEMPTS = 3
@@ -44,7 +42,26 @@ def _generate_six_digit_otp() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def _masked_mobile_hint(_abha_address: str) -> str:
+def hash_link_otp(link_ref_number: str, otp_code: str) -> str:
+    """Computes an HMAC-SHA256 digest of the OTP bound to link_ref_number."""
+    key = settings.OTP_HMAC_SECRET.encode("utf-8")
+    msg = f"{link_ref_number}:{otp_code.strip()}".encode("utf-8")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def _verify_link_otp(link_ref_number: str, provided_otp: str, stored_value: str) -> bool:
+    """Constant-time verification supporting HMAC-SHA256 hashes (and legacy plaintext rows)."""
+    expected_hash = hash_link_otp(link_ref_number, provided_otp)
+    if len(stored_value) == 64:
+        return hmac.compare_digest(expected_hash.encode("ascii"), stored_value.encode("ascii"))
+    return hmac.compare_digest(provided_otp.strip().encode("utf-8"), stored_value.encode("utf-8"))
+
+
+def _masked_mobile_hint(mobile: Optional[str] = None) -> str:
+    if mobile:
+        digits = "".join(ch for ch in mobile if ch.isdigit())
+        if len(digits) >= 4:
+            return f"******{digits[-4:]}"
     return "******"
 
 
@@ -97,7 +114,34 @@ class LinkingService:
         expiry = now_utc + timedelta(minutes=OTP_TTL_MINUTES)
         otp_code = _generate_six_digit_otp()
 
-        mobile_hint = _masked_mobile_hint(abha_address)
+        patient_row = (
+            await db.execute(
+                select(PatientRecord).where(PatientRecord.local_patient_id == patient_ref)
+            )
+        ).scalar_one_or_none()
+        patient_display = (
+            patient_row.name.strip()
+            if patient_row and patient_row.name and patient_row.name.strip()
+            else "Medtatvaa Patient"
+        )
+        mobile_hint = _masked_mobile_hint(patient_row.mobile if patient_row else None)
+
+        # Persist LinkSession BEFORE sending SMS so a DB commit failure never leaves an orphan OTP.
+        session = LinkSession(
+            link_ref_number=link_ref_number,
+            transaction_id=str(request.transactionId),
+            abha_address=abha_address,
+            patient_reference=patient_ref,
+            patient_display_name=patient_display,
+            care_contexts=json.dumps(requested_refs),
+            otp=hash_link_otp(link_ref_number, otp_code),
+            is_confirmed=0,
+            attempts=0,
+            expires_at=expiry,
+        )
+        db.add(session)
+        await db.commit()
+
         try:
             await send_link_otp(mobile_hint=mobile_hint, otp=otp_code, link_ref=link_ref_number)
         except Exception as exc:
@@ -107,6 +151,11 @@ class LinkingService:
                 type(exc).__name__,
                 str(exc)[:200],
             )
+            try:
+                await db.execute(delete(LinkSession).where(LinkSession.link_ref_number == link_ref_number))
+                await db.commit()
+            except Exception:
+                await db.rollback()
             return LinkOnInitPayload(
                 transactionId=request.transactionId,
                 abhaAddress=abha_address,
@@ -117,21 +166,6 @@ class LinkingService:
                 ),
                 response=GatewayResponseReference(requestId=request_id),
             )
-
-        session = LinkSession(
-            link_ref_number=link_ref_number,
-            transaction_id=str(request.transactionId),
-            abha_address=abha_address,
-            patient_reference=patient_ref,
-            care_contexts=json.dumps(requested_refs),
-            otp=otp_code,
-            is_confirmed=0,
-            attempts=0,
-            expires_at=expiry,
-        )
-
-        db.add(session)
-        await db.commit()
 
         link_rep = LinkReferenceRepresentation(
             referenceNumber=link_ref_number,
@@ -154,7 +188,7 @@ class LinkingService:
     @staticmethod
     async def dispatch_on_link_init(payload: LinkOnInitPayload) -> dict:
         logger.info("Dispatching v3 on-init for transactionId=%s", payload.transactionId)
-        return await abdm_client.post_on_link_init(payload.model_dump(mode="json"))
+        return await abdm_client.post_on_link_init(payload.model_dump(mode="json", exclude_none=True))
 
     @staticmethod
     async def process_link_confirm(
@@ -199,7 +233,7 @@ class LinkingService:
             session_expiry = session.expires_at
 
         is_expired = now_utc > session_expiry
-        is_otp_valid = hmac.compare_digest(token.encode("utf-8"), session.otp.encode("utf-8"))
+        is_otp_valid = _verify_link_otp(link_ref, token, session.otp)
 
         if is_expired or not is_otp_valid:
             # Atomic SQL increment avoids lost-update races on concurrent wrong attempts
@@ -225,11 +259,13 @@ class LinkingService:
         context_refs = json.loads(session.care_contexts)
         unlinked_stmt = select(CareContextRecord).where(
             CareContextRecord.abha_address == session.abha_address,
+            CareContextRecord.local_patient_id == session.patient_reference,
             CareContextRecord.care_context_reference.in_(context_refs),
             CareContextRecord.is_linked == 0,
         )
         unlinked_records = list((await db.execute(unlinked_stmt)).scalars().all())
-        if not unlinked_records:
+        found_refs = {r.care_context_reference for r in unlinked_records}
+        if not unlinked_records or not set(context_refs).issubset(found_refs):
             return LinkOnConfirmPayload(
                 patient=None,
                 error=ErrorRepresentation(
@@ -264,6 +300,7 @@ class LinkingService:
             update(CareContextRecord)
             .where(
                 CareContextRecord.abha_address == session.abha_address,
+                CareContextRecord.local_patient_id == session.patient_reference,
                 CareContextRecord.care_context_reference.in_(context_refs),
                 CareContextRecord.is_linked == 0,
             )
@@ -282,9 +319,14 @@ class LinkingService:
             for r in linked_records
         ]
 
+        patient_display = (
+            session.patient_display_name.strip()
+            if session.patient_display_name and session.patient_display_name.strip()
+            else "Medtatvaa Patient"
+        )
         patient_repr = PatientLinkConfirmRepresentation(
             referenceNumber=session.patient_reference,
-            display="Medtatvaa Patient",
+            display=patient_display,
             careContexts=care_contexts_repr,
             hiType="DiagnosticReport",
             count=len(care_contexts_repr),
@@ -299,4 +341,4 @@ class LinkingService:
     @staticmethod
     async def dispatch_on_link_confirm(payload: LinkOnConfirmPayload) -> dict:
         logger.info("Dispatching v3 on-confirm for requestId=%s", payload.response.requestId)
-        return await abdm_client.post_on_link_confirm(payload.model_dump(mode="json"))
+        return await abdm_client.post_on_link_confirm(payload.model_dump(mode="json", exclude_none=True))

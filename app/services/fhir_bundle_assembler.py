@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import base64
 import binascii
-import copy
 from dataclasses import dataclass
 from datetime import datetime
-import json
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -493,25 +491,21 @@ def build_diagnostic_report_bundle(
         bundle_timestamp=bundle_timestamp,
     )
 
-    patient_res = copy.deepcopy(build_patient_resource(payload, builder_config))
-    practitioner_res = copy.deepcopy(build_practitioner_resource(payload, builder_config))
-    organization_res = copy.deepcopy(build_organization_resource(payload, builder_config))
-    findings_obs_res = copy.deepcopy(build_findings_observation(payload, builder_config))
-    impression_obs_res = copy.deepcopy(build_impression_observation(payload, builder_config))
-    diagnostic_report_res = copy.deepcopy(
-        build_diagnostic_report_resource(
-            payload=payload,
-            builder_config=builder_config,
-            bundle_config=bundle_config,
-            pdf_bytes=pdf_bytes,
-        )
+    patient_res = build_patient_resource(payload, builder_config)
+    practitioner_res = build_practitioner_resource(payload, builder_config)
+    organization_res = build_organization_resource(payload, builder_config)
+    findings_obs_res = build_findings_observation(payload, builder_config)
+    impression_obs_res = build_impression_observation(payload, builder_config)
+    diagnostic_report_res = build_diagnostic_report_resource(
+        payload=payload,
+        builder_config=builder_config,
+        bundle_config=bundle_config,
+        pdf_bytes=pdf_bytes,
     )
-    composition_res = copy.deepcopy(
-        build_composition_resource(
-            payload=payload,
-            builder_config=builder_config,
-            diagnostic_report_id=diagnostic_report_res["id"],
-        )
+    composition_res = build_composition_resource(
+        payload=payload,
+        builder_config=builder_config,
+        diagnostic_report_id=diagnostic_report_res["id"],
     )
 
     ordered_resources = [
@@ -571,6 +565,4 @@ def build_diagnostic_report_bundle(
         "entry": rewritten_entries,
     }
 
-    # Ensure JSON serializability and deep independence
-    json.dumps(bundle)
-    return copy.deepcopy(bundle)
+    return bundle

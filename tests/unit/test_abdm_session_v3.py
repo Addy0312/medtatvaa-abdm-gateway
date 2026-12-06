@@ -106,7 +106,7 @@ async def test_expires_in_honoured_by_cache_and_defaults_to_1200():
         patch.object(settings, "ABDM_CLIENT_ID", "cid_1234"),
         patch.object(settings, "ABDM_CLIENT_SECRET", "super_secret_value_999"),
         patch.object(httpx.AsyncClient, "post", new_callable=AsyncMock, return_value=resp) as mock_post,
-        patch("app.abdm.session.time.time", side_effect=lambda: now[0]),
+        patch("app.abdm.session.time.monotonic", side_effect=lambda: now[0]),
     ):
         # Default expiresIn is 1200 -> expires at 2200, valid until 2140 (60s buffer)
         t1 = await mgr.get_valid_token()

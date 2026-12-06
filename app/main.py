@@ -31,25 +31,33 @@ configure_logging(settings.LOG_LEVEL)
 
 @asynccontextmanager
 async def lifespan(_fastapi_app: FastAPI):
+    configure_logging(settings.LOG_LEVEL)
+    settings.validate_production_security()
     from app.core.database import engine, Base
     from app.models import entities as _entities  # noqa: F401
-    if settings.ENV.strip().lower() in {"local", "test"}:
+    if settings.ENV.strip().lower() == "test" or settings.AUTO_CREATE_TABLES:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     try:
         yield
     finally:
         from app.abdm.client import abdm_client
+        from app.abdm.session import session_manager
+        from app.abdm.abha_client import abha_v3_client
         await abdm_client.aclose()
+        await session_manager.aclose()
+        await abha_v3_client.aclose()
         await engine.dispose()
 
 
+_expose_docs = settings.is_local_or_test()
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     description="Standalone ABDM Gateway for Medtatvaa MistiqRad and iMagic Neo",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _expose_docs else None,
+    redoc_url="/redoc" if _expose_docs else None,
+    openapi_url="/openapi.json" if _expose_docs else None,
     lifespan=lifespan,
 )
 
@@ -86,6 +94,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         if request.url.path.startswith(f"{settings.API_V1_STR}/records")
         else "VALIDATION_FAILED"
     )
+    sanitized_errors = [
+        {k: v for k, v in err.items() if k != "input"}
+        for err in exc.errors()
+    ]
     return JSONResponse(
         status_code=422,
         content={
@@ -93,7 +105,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "status": "FAILED_FINAL",
             "error_code": error_code,
             "message": "Invalid request payload format",
-            "details": jsonable_encoder(exc.errors()),
+            "details": jsonable_encoder(sanitized_errors),
         },
     )
 

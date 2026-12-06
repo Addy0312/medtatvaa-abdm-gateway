@@ -37,7 +37,7 @@ async def test_session_manager_refreshes_expired_token():
 
     # Pre-populate with an expired token
     mgr._access_token = "old_expired_token"
-    mgr._expires_at = time.time() - 100  # Expired in past
+    mgr._expires_at = time.monotonic() - 100  # Expired in past
 
     mock_response = httpx.Response(
         status_code=200,

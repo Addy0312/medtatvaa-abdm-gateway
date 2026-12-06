@@ -3,11 +3,15 @@ import logging
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
-from sqlalchemy import or_, select, update
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, status
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v3._common import (
+    claim_v3_callback_transaction,
+    compute_request_hash,
+    validate_v3_headers,
+)
 from app.core.database import AsyncSessionLocal, get_db
 from app.models.entities import GatewayTransaction, TransactionStatus
 from app.schemas.abdm.hip_linking import OnCareContextCallback, OnGenerateTokenCallback
@@ -94,49 +98,15 @@ async def on_generate_token(
     x_hip_id: Optional[str] = Header(default=None, alias="X-HIP-ID"),
     db: AsyncSession = Depends(get_db),
 ):
-    _ = (timestamp, x_hip_id)
-    req_id_str = str(request_id)
-    tx = GatewayTransaction(
+    validate_v3_headers(x_hip_id=x_hip_id, timestamp=timestamp)
+    should_enqueue = await claim_v3_callback_transaction(
+        db,
+        req_id_str=str(request_id),
         operation_type="HIP_TOKEN_CALLBACK",
-        status=TransactionStatus.CREATED,
-        abdm_request_id=req_id_str,
-        idempotency_key=req_id_str,
+        request_hash=compute_request_hash(callback),
     )
-    db.add(tx)
-    try:
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        existing_tx = (
-            await db.execute(
-                select(GatewayTransaction).where(
-                    or_(
-                        GatewayTransaction.idempotency_key == req_id_str,
-                        GatewayTransaction.abdm_request_id == req_id_str,
-                    )
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_tx is None:
-            raise
-        if existing_tx.operation_type == "HIP_TOKEN_CALLBACK":
-            if existing_tx.status == TransactionStatus.FAILED_RETRYABLE:
-                existing_tx.status = TransactionStatus.PENDING
-                existing_tx.retry_count = (existing_tx.retry_count or 0) + 1
-                await db.commit()
-                background_tasks.add_task(_handle_on_generate_token_background, request_id, callback)
-            return {"status": "ACCEPTED"}
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "transaction_id": existing_tx.gateway_transaction_id,
-                "status": "FAILED_FINAL",
-                "error_code": "IDEMPOTENCY_OPERATION_CONFLICT",
-                "message": "Idempotency key already exists for a different operation type.",
-            },
-        )
-
-    background_tasks.add_task(_handle_on_generate_token_background, request_id, callback)
+    if should_enqueue:
+        background_tasks.add_task(_handle_on_generate_token_background, request_id, callback)
     return {"status": "ACCEPTED"}
 
 
@@ -153,47 +123,13 @@ async def on_carecontext(
     x_hip_id: Optional[str] = Header(default=None, alias="X-HIP-ID"),
     db: AsyncSession = Depends(get_db),
 ):
-    _ = (timestamp, x_hip_id)
-    req_id_str = str(request_id)
-    tx = GatewayTransaction(
+    validate_v3_headers(x_hip_id=x_hip_id, timestamp=timestamp)
+    should_enqueue = await claim_v3_callback_transaction(
+        db,
+        req_id_str=str(request_id),
         operation_type="HIP_CARECONTEXT_CALLBACK",
-        status=TransactionStatus.CREATED,
-        abdm_request_id=req_id_str,
-        idempotency_key=req_id_str,
+        request_hash=compute_request_hash(callback),
     )
-    db.add(tx)
-    try:
-        await db.commit()
-    except IntegrityError:
-        await db.rollback()
-        existing_tx = (
-            await db.execute(
-                select(GatewayTransaction).where(
-                    or_(
-                        GatewayTransaction.idempotency_key == req_id_str,
-                        GatewayTransaction.abdm_request_id == req_id_str,
-                    )
-                )
-            )
-        ).scalar_one_or_none()
-        if existing_tx is None:
-            raise
-        if existing_tx.operation_type == "HIP_CARECONTEXT_CALLBACK":
-            if existing_tx.status == TransactionStatus.FAILED_RETRYABLE:
-                existing_tx.status = TransactionStatus.PENDING
-                existing_tx.retry_count = (existing_tx.retry_count or 0) + 1
-                await db.commit()
-                background_tasks.add_task(_handle_on_carecontext_background, request_id, callback)
-            return {"status": "ACCEPTED"}
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "transaction_id": existing_tx.gateway_transaction_id,
-                "status": "FAILED_FINAL",
-                "error_code": "IDEMPOTENCY_OPERATION_CONFLICT",
-                "message": "Idempotency key already exists for a different operation type.",
-            },
-        )
-
-    background_tasks.add_task(_handle_on_carecontext_background, request_id, callback)
+    if should_enqueue:
+        background_tasks.add_task(_handle_on_carecontext_background, request_id, callback)
     return {"status": "ACCEPTED"}

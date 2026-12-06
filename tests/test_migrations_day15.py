@@ -7,7 +7,6 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, text
 
-from app.core.database import Base
 import app.models.entities  # noqa: F401
 
 

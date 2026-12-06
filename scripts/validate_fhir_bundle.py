@@ -10,13 +10,17 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app.services.fhir_validator import validate_document_bundle
+from app.services.fhir_validator import ValidationPolicy, validate_document_bundle
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
+    args = list(sys.argv[1:] if argv is None else argv)
+    strict = False
+    if "--strict" in args:
+        strict = True
+        args.remove("--strict")
     if len(args) != 1:
-        print("Usage: python scripts/validate_fhir_bundle.py path/to/bundle.json", file=sys.stderr)
+        print("Usage: python scripts/validate_fhir_bundle.py [--strict] path/to/bundle.json", file=sys.stderr)
         return 2
 
     bundle_path = Path(args[0])
@@ -32,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR INVALID_JSON {bundle_path}: {exc}", file=sys.stderr)
         return 2
 
-    report = validate_document_bundle(bundle_data)
+    policy = ValidationPolicy(deferred_codes=frozenset()) if strict else None
+    report = validate_document_bundle(bundle_data, policy=policy)
     for issue in report.issues:
         sev = issue.severity.upper()
         print(f"{sev} {issue.code} {issue.path}: {issue.message}")

@@ -16,7 +16,6 @@ from app.services.fhir_builders import (
     PATIENT_PROFILE,
     PRACTITIONER_PROFILE,
     SNOMED_ULTRASONOGRAPHY,
-    V2_0203_SYSTEM,
     FhirBuilderConfig,
     build_findings_observation,
     build_impression_observation,
@@ -25,7 +24,6 @@ from app.services.fhir_builders import (
     build_organization_resource,
     build_patient_fhir_id,
     build_patient_resource,
-    build_practitioner_fhir_id,
     build_practitioner_resource,
 )
 
@@ -224,7 +222,7 @@ def test_all_genders_abha_type_and_exact_string_preservation():
     assert patient["identifier"][0]["value"] == padded_patient_id
     assert len(patient["identifier"]) == 2
     assert patient["identifier"][1]["system"] == "https://example.org/fhir/sid/abha-address"
-    assert patient["identifier"][1]["value"] == "  User@SBX  "
+    assert patient["identifier"][1]["value"] == "User@SBX"
     assert patient["identifier"][1]["type"] == {
         "coding": [
             {
@@ -308,10 +306,13 @@ def test_invalid_uris_and_validation_errors():
             build_patient_resource(payload, _sample_config(abha_identifier_system=bad_uri))
 
     cfg = _sample_config()
+    # Supported DICOM modalities map to SNOMED method codes; unknown modalities raise ValueError
+    ct_obs = build_findings_observation(_sample_payload(study={"modality": "CT"}), cfg)
+    assert ct_obs["method"]["coding"][0]["code"] == "77477000"
+    mr_obs = build_impression_observation(_sample_payload(study={"modality": "MR"}), cfg)
+    assert mr_obs["method"]["coding"][0]["code"] == "113091000"
     with pytest.raises(ValueError):
-        build_findings_observation(_sample_payload(study={"modality": "CT"}), cfg)
-    with pytest.raises(ValueError):
-        build_impression_observation(_sample_payload(study={"modality": "MR"}), cfg)
+        build_findings_observation(_sample_payload(study={"modality": "UNKNOWN"}), cfg)
     with pytest.raises(ValueError):
         build_findings_observation(_sample_payload(report={"status": "UNKNOWN"}), cfg)
 

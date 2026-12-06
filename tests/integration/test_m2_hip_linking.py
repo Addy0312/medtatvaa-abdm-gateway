@@ -479,13 +479,14 @@ async def test_callback_headers_idempotency_unknown_and_503(
     )
     assert r_invalid.status_code == 422
 
-    # Duplicate callback idempotency & cross-operation 409
+    # Duplicate callback idempotency (identical body -> 200, mutated body -> 409) & cross-operation 409
     cb_req_id = str(uuid4())
+    same_body = {"abhaAddress": "dup@sbx", "linkToken": "tok-1", "requestId": str(uuid4())}
     with patch.object(v3_hip_linking, "AsyncSessionLocal", test_session_factory):
         r1 = await client.post(
             "/api/v3/hip/token/on-generate-token",
             headers={"REQUEST-ID": cb_req_id},
-            json={"abhaAddress": "dup@sbx", "linkToken": "tok-1", "requestId": str(uuid4())},
+            json=same_body,
         )
         assert r1.status_code == 200
         assert r1.json() == {"status": "ACCEPTED"}
@@ -493,10 +494,17 @@ async def test_callback_headers_idempotency_unknown_and_503(
         r2 = await client.post(
             "/api/v3/hip/token/on-generate-token",
             headers={"REQUEST-ID": cb_req_id},
-            json={"abhaAddress": "dup@sbx", "linkToken": "tok-1", "requestId": str(uuid4())},
+            json=same_body,
         )
         assert r2.status_code == 200
         assert r2.json() == {"status": "ACCEPTED"}
+
+        r_mutated = await client.post(
+            "/api/v3/hip/token/on-generate-token",
+            headers={"REQUEST-ID": cb_req_id},
+            json={"abhaAddress": "dup@sbx", "linkToken": "tok-DIFFERENT", "requestId": str(uuid4())},
+        )
+        assert r_mutated.status_code == 409
 
         r_conflict = await client.post(
             "/api/v3/link/on_carecontext",

@@ -64,9 +64,11 @@ class HipLinkingService:
             CareContextRecord.care_context_reference.in_(care_context_refs),
         )
         records = list((await db.execute(stmt)).scalars().all())
-        if not records:
+        found_refs = {r.care_context_reference for r in records}
+        missing_refs = [ref for ref in care_context_refs if ref not in found_refs]
+        if not records or missing_refs:
             raise AbhaInvalidException(
-                f"No care contexts found for ABHA '{normalized_abha}' matching {care_context_refs}"
+                f"Care contexts not found for ABHA '{_mask_abha(normalized_abha)}': {missing_refs or care_context_refs}"
             )
         if local_patient_id is not None:
             mismatched = [r for r in records if r.local_patient_id != local_patient_id]
@@ -77,7 +79,7 @@ class HipLinkingService:
         unlinked = [r for r in records if not r.is_linked]
         if not unlinked:
             raise AbhaInvalidException(
-                f"All requested care contexts for ABHA '{normalized_abha}' are already linked"
+                f"All requested care contexts for ABHA '{_mask_abha(normalized_abha)}' are already linked"
             )
         return unlinked
 
@@ -433,7 +435,6 @@ class HipLinkingService:
                     existing_after.link_token = callback.linkToken
                     existing_after.expires_at = expires_at
 
-        tx.status = TransactionStatus.COMPLETED
         await db.commit()
         logger.info("Stored linkToken for abha_address=%s (requestId=%s)", _mask_abha(target_abha), corr_req_id)
 
@@ -475,6 +476,9 @@ class HipLinkingService:
                     care_contexts=context_pairs,
                     link_token_value=callback.linkToken,
                 )
+
+        tx.status = TransactionStatus.COMPLETED
+        await db.commit()
 
     @staticmethod
     async def handle_on_carecontext(db: AsyncSession, callback: OnCareContextCallback) -> None:

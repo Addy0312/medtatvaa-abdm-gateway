@@ -1,5 +1,4 @@
 # tests/integration/test_m2_linking.py
-from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -113,21 +112,28 @@ async def test_inbound_link_init_and_confirm_headers_and_idempotency(
     assert (await linking_client.post("/api/v3/hip/link/care-context/confirm", json=_confirm_body())).status_code == 422
 
     init_req_id = str(uuid4())
+    init_body_once = _init_body()
     with patch("app.api.v3.linking._handle_link_init_background", new_callable=AsyncMock) as mock_bg:
         r1 = await linking_client.post(
             "/api/v3/hip/link/care-context/init",
             headers=_v3_headers(init_req_id),
-            json=_init_body(),
+            json=init_body_once,
         )
         r2 = await linking_client.post(
             "/api/v3/hip/link/care-context/init",
             headers=_v3_headers(init_req_id),
-            json=_init_body(),
+            json=init_body_once,
         )
         assert r1.status_code == 202
         assert r1.json() == {"status": "ACCEPTED"}
         assert r2.status_code == 202
         assert mock_bg.call_count == 1
+        r_mutated = await linking_client.post(
+            "/api/v3/hip/link/care-context/init",
+            headers=_v3_headers(init_req_id),
+            json=_init_body(),
+        )
+        assert r_mutated.status_code == 409
 
     confirm_req_id = str(uuid4())
     with patch("app.api.v3.linking._handle_link_confirm_background", new_callable=AsyncMock) as mock_bg_c:
@@ -295,14 +301,23 @@ async def test_otp_brute_force_locks_after_three_attempts_and_rejects_legacy_123
             careContexts=[CareContextRef(referenceNumber=study_ref)],
         ),
     )
-    init_res = await LinkingService.process_link_init(db_session, uuid4(), init_req)
+    captured_otp: list[str] = []
+
+    async def _capture_otp(*, mobile_hint: str, otp: str, link_ref: str) -> None:
+        captured_otp.append(otp)
+
+    with patch("app.services.linking_service.send_link_otp", side_effect=_capture_otp):
+        init_res = await LinkingService.process_link_init(db_session, uuid4(), init_req)
     assert init_res.link is not None
     link_ref_num = init_res.link.referenceNumber
 
     session_row = (
         await db_session.execute(select(LinkSession).where(LinkSession.link_ref_number == link_ref_num))
     ).scalar_one()
-    real_otp = session_row.otp
+    real_otp = captured_otp[0]
+    # Stored OTP must be HMAC-SHA256 hashed, never plaintext
+    assert len(session_row.otp) == 64
+    assert session_row.otp != real_otp
 
     # Legacy 123456 is rejected unless it happens to equal real_otp
     legacy_token = "123456" if real_otp != "123456" else "654321"

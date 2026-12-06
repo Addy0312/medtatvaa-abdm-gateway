@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS builder
+FROM python:3.12.8-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -14,7 +14,7 @@ COPY requirements.txt .
 RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
 
-FROM python:3.12-slim
+FROM python:3.12.8-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -42,5 +42,8 @@ RUN mkdir -p /app/data && chown -R appuser:appgroup /app/data
 USER appuser
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://localhost:8000/api/v1/health/live || exit 1
 
 CMD ["python", "start.py"]

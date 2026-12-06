@@ -94,29 +94,40 @@ class AbdmSessionManager:
     expiration buffers, and race-condition locking.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._access_token: Optional[str] = None
         self._expires_at: float = 0.0
         self._last_expires_in: int = 1200
         self._lock = asyncio.Lock()
+        self._http_client: Optional[httpx.AsyncClient] = None
+
+    def _get_http_client(self) -> httpx.AsyncClient:
+        if self._http_client is None or getattr(self._http_client, "is_closed", False):
+            self._http_client = httpx.AsyncClient(timeout=10.0)
+        return self._http_client
+
+    async def aclose(self) -> None:
+        if self._http_client is not None and not getattr(self._http_client, "is_closed", False):
+            await self._http_client.aclose()
+        self._http_client = None
 
     async def get_valid_token(self) -> str:
         """
         Returns a valid cached token, or fetches a fresh token if expired.
         """
-        now = time.time()
+        now = time.monotonic()
         if self._access_token and (self._expires_at - now > 60):
             return self._access_token
 
         async with self._lock:
-            now = time.time()
+            now = time.monotonic()
             if self._access_token and (self._expires_at - now > 60):
                 return self._access_token
 
             token, expires_in = await self._fetch_new_token()
             self._access_token = token
             self._last_expires_in = expires_in
-            self._expires_at = time.time() + expires_in
+            self._expires_at = time.monotonic() + expires_in
             return self._access_token
 
     async def _fetch_new_token(self) -> tuple[str, int]:
@@ -142,8 +153,8 @@ class AbdmSessionManager:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.post(url, headers=headers, json=payload)
+            client = self._get_http_client()
+            response = await client.post(url, headers=headers, json=payload)
 
             status = response.status_code
 

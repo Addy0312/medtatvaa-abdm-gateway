@@ -102,34 +102,35 @@ class DiagnosticReportService:
                 code="PATIENT_IDENTITY_CONFLICT",
                 details={
                     "care_context_reference": care_context_reference,
-                    "abha_address": abha_address,
-                    "provided_local_patient_id": local_patient_id,
-                    "existing_local_patient_id": existing_cc.local_patient_id,
                 },
             )
 
-        existing_reports_in_cc = (
+        mismatched_report = (
             await db.execute(
-                select(DiagnosticReportStore).where(
+                select(
+                    DiagnosticReportStore.local_patient_id,
+                    DiagnosticReportStore.gateway_transaction_id,
+                    DiagnosticReportStore.local_report_id,
+                )
+                .where(
                     DiagnosticReportStore.abha_address == abha_address,
                     DiagnosticReportStore.care_context_reference == care_context_reference,
+                    DiagnosticReportStore.local_patient_id != local_patient_id,
                 )
+                .limit(1)
             )
-        ).scalars().all()
+        ).first()
 
-        for report in existing_reports_in_cc:
-            if report.local_patient_id != local_patient_id:
-                raise DiagnosticReportConflictError(
-                    message="Patient local_patient_id does not match existing diagnostic reports for this care context.",
-                    code="PATIENT_IDENTITY_CONFLICT",
-                    details={
-                        "care_context_reference": care_context_reference,
-                        "abha_address": abha_address,
-                        "provided_local_patient_id": local_patient_id,
-                        "existing_local_patient_id": report.local_patient_id,
-                    },
-                    transaction_id=report.gateway_transaction_id if report.local_report_id == local_report_id else None,
-                )
+        if mismatched_report is not None:
+            _existing_pid, existing_tx_id, existing_rep_id = mismatched_report
+            raise DiagnosticReportConflictError(
+                message="Patient local_patient_id does not match existing diagnostic reports for this care context.",
+                code="PATIENT_IDENTITY_CONFLICT",
+                details={
+                    "care_context_reference": care_context_reference,
+                },
+                transaction_id=existing_tx_id if existing_rep_id == local_report_id else None,
+            )
 
     @classmethod
     async def persist_canonical_report(
@@ -219,22 +220,20 @@ class DiagnosticReportService:
         )
 
         db.add(record)
-
         try:
             await db.flush()
             if commit:
                 await db.commit()
                 await db.refresh(record)
         except IntegrityError as exc:
-            await db.rollback()
+            if commit:
+                await db.rollback()
             raise DiagnosticReportConflictError(
                 message="Conflict persisting diagnostic report for patient identity, care_context_reference, and local_report_id.",
                 code="DIAGNOSTIC_REPORT_CONFLICT",
                 details={
                     "care_context_reference": care_context_reference,
                     "local_report_id": local_report_id,
-                    "abha_address": abha_address,
-                    "local_patient_id": local_patient_id,
                 },
             ) from exc
 

@@ -63,9 +63,9 @@ def _to_utc(dt: datetime) -> datetime:
 
 def _default_builder_config() -> FhirBuilderConfig:
     return FhirBuilderConfig(
-        facility_identifier_system="https://facility.medtatvaa.example/id",
-        patient_identifier_system="https://patient.medtatvaa.example/mrn",
-        practitioner_identifier_system="https://nmc.medtatvaa.example/reg",
+        facility_identifier_system=settings.FHIR_FACILITY_ID_SYSTEM,
+        patient_identifier_system=settings.FHIR_PATIENT_ID_SYSTEM,
+        practitioner_identifier_system=settings.FHIR_PRACTITIONER_ID_SYSTEM,
         abha_identifier_system="https://abha.abdm.gov.in/address",
         practitioner_identifier_type="PRN",
     )
@@ -73,25 +73,71 @@ def _default_builder_config() -> FhirBuilderConfig:
 
 def _default_bundle_config() -> FhirBundleConfig:
     return FhirBundleConfig(
-        bundle_identifier_system="https://bundle.medtatvaa.example/id",
-        report_identifier_system="https://report.medtatvaa.example/id",
+        bundle_identifier_system=settings.FHIR_REPORT_ID_SYSTEM,
+        report_identifier_system=settings.FHIR_REPORT_ID_SYSTEM,
+    )
+
+
+def _escape_pdf_text(text: str) -> str:
+    return (
+        text.replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+        .encode("ascii", errors="replace")
+        .decode("ascii")
     )
 
 
 def _synthesize_report_pdf_bytes(payload: CanonicalDiagnosticReportPayload) -> bytes:
-    """Build a minimal valid PDF-1.4 document embedding report title & ID when no external PDF is stored."""
-    safe_title = payload.report.title.replace("(", "[").replace(")", "]")[:80]
-    safe_id = payload.report.local_report_id.replace("(", "[").replace(")", "]")[:40]
-    stream_text = f"BT /F1 12 Tf 40 160 Td ({safe_title} - {safe_id}) Tj ET"
-    return (
-        b"%PDF-1.4\n"
-        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R >>\nendobj\n"
-        + f"4 0 obj\n<< /Length {len(stream_text)} >>\nstream\n{stream_text}\nendstream\nendobj\n".encode("ascii")
-        + b"xref\n0 5\n0000000000 65535 f \n"
-        b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+    """Build a valid PDF-1.4 document with proper xref offsets embedding report metadata, findings, and impression."""
+    lines = [
+        f"Report: {payload.report.title} ({payload.report.local_report_id})",
+        f"Patient: {payload.patient.name} ({payload.patient.local_patient_id})",
+        f"Modality: {payload.study.modality} | Status: {payload.report.status}",
+        f"Findings: {payload.report.findings[:180]}",
+        f"Impression: {payload.report.impression[:180]}",
+    ]
+    ops = ["BT", "/F1 10 Tf", "40 760 Td", "14 TL"]
+    for idx, line in enumerate(lines):
+        escaped = _escape_pdf_text(line)
+        ops.append(f"({escaped}) Tj" if idx == 0 else f"T* ({escaped}) Tj")
+    ops.append("ET")
+    stream_bytes = "\n".join(ops).encode("ascii")
+
+    objects = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n",
+        f"4 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii") + stream_bytes + b"\nendstream\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    ]
+
+    buf = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = [0]
+    for obj in objects:
+        offsets.append(len(buf))
+        buf.extend(obj)
+
+    xref_pos = len(buf)
+    buf.extend(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    buf.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    buf.extend(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
     )
+    return bytes(buf)
+
+
+def _consent_allows_diagnostic_report(consent: ConsentArtefactRecord) -> bool:
+    """Returns True if consent.hi_types explicitly authorizes DiagnosticReport."""
+    try:
+        hi_types = json.loads(consent.hi_types or "[]")
+    except Exception:
+        return False
+    if not isinstance(hi_types, list):
+        return False
+    return "DiagnosticReport" in {str(t).strip() for t in hi_types if t}
 
 
 class DataTransferService:
@@ -166,6 +212,12 @@ class DataTransferService:
             await db.commit()
             return payload, None, rec
 
+        # 1b. Enforce consented hiTypes include DiagnosticReport
+        if not _consent_allows_diagnostic_report(consent):
+            payload, _, rec = _reject("ABDM-1001", f"Consent '{consent_id}' does not authorize DiagnosticReport hiType")
+            await db.commit()
+            return payload, None, rec
+
         # 2. Validate requested dateRange overlaps consent permission dateRange
         if consent.date_range_from and consent.date_range_to:
             c_from = _to_utc(consent.date_range_from)
@@ -224,20 +276,56 @@ class DataTransferService:
         with Fidelius HKDF-SHA256 + AES-256-GCM, and builds DataPushPayload.
         """
         now_utc = datetime.now(timezone.utc)
+        hip_keys = generate_key_material()
+        hiu_km = request.hiRequest.keyMaterial
+
+        def _empty_push_payload() -> DataPushPayload:
+            return DataPushPayload(
+                pageNumber=0,
+                pageCount=1,
+                transactionId=request.transactionId,
+                entries=[],
+                keyMaterial=KeyMaterial(
+                    cryptoAlg=CRYPTO_ALG_ECDH,
+                    curve=CURVE_CURVE25519,
+                    dhPublicKey=DHPublicKey(
+                        expiry=now_utc + timedelta(hours=1),
+                        parameters="Curve25519/32byte random key",
+                        keyValue=hip_keys.public_key_b64,
+                    ),
+                    nonce=hip_keys.nonce_b64,
+                ),
+            )
+
+        if not _consent_allows_diagnostic_report(consent):
+            return _empty_push_payload(), []
+
         care_contexts_raw = json.loads(consent.care_contexts or "[]")
-        consented_refs = [
-            item["careContextReference"]
-            for item in care_contexts_raw
-            if isinstance(item, dict) and item.get("careContextReference")
-        ]
+        consented_pairs: set[tuple[Optional[str], str]] = set()
+        consented_refs: list[str] = []
+        for item in care_contexts_raw:
+            if isinstance(item, dict) and item.get("careContextReference"):
+                cc_ref = str(item["careContextReference"]).strip()
+                pat_ref_raw = item.get("patientReference")
+                pat_ref = str(pat_ref_raw).strip() if pat_ref_raw else None
+                if cc_ref:
+                    consented_refs.append(cc_ref)
+                    consented_pairs.add((pat_ref, cc_ref))
+
+        if not consented_refs:
+            return _empty_push_payload(), []
 
         stmt = select(DiagnosticReportStore).where(
             DiagnosticReportStore.abha_address == (consent.abha_address or "").strip().lower(),
+            DiagnosticReportStore.care_context_reference.in_(consented_refs),
         )
-        if consented_refs:
-            stmt = stmt.where(DiagnosticReportStore.care_context_reference.in_(consented_refs))
-
-        reports = list((await db.execute(stmt)).scalars().all())
+        all_reports = list((await db.execute(stmt)).scalars().all())
+        reports = [
+            rec
+            for rec in all_reports
+            if (rec.local_patient_id, rec.care_context_reference) in consented_pairs
+            or (None, rec.care_context_reference) in consented_pairs
+        ]
 
         req_from = _to_utc(request.hiRequest.dateRange.from_date)
         req_to = _to_utc(request.hiRequest.dateRange.to_date)
@@ -246,8 +334,6 @@ class DataTransferService:
         if consent.date_range_to:
             req_to = min(req_to, _to_utc(consent.date_range_to))
 
-        hip_keys = generate_key_material()
-        hiu_km = request.hiRequest.keyMaterial
         builder_cfg = _default_builder_config()
         bundle_cfg = _default_bundle_config()
 
@@ -377,19 +463,51 @@ class DataTransferService:
         ack_res = await abdm_client.post_hi_on_request(ack_payload.model_dump(mode="json", exclude_none=True))
 
         if consent is None or ack_payload.error is not None:
-            return {"stage": "on_request_rejected", "ack_res": ack_res}
+            return {
+                "stage": "on_request_rejected",
+                "ack_res": ack_res,
+                "error_code": ack_payload.error.code if ack_payload.error else "ON_REQUEST_REJECTED",
+                "error_message": ack_payload.error.message if ack_payload.error else "HI request rejected",
+            }
+
+        ack_sc = int(ack_res.get("status_code", 503)) if isinstance(ack_res, dict) else 503
+        ack_ok = (200 <= ack_sc < 300) and (not isinstance(ack_res, dict) or "error" not in ack_res)
+        if not ack_ok:
+            err_msg = str(ack_res.get("error") or ack_res.get("body") or f"HTTP {ack_sc}")[:500] if isinstance(ack_res, dict) else "on-request failed"
+            if hi_record is not None:
+                hi_record.status = "FAILED"
+                hi_record.error_code = f"ON_REQUEST_HTTP_{ack_sc}"
+                hi_record.error_message = err_msg
+                await db.commit()
+            return {
+                "stage": "on_request_dispatch_failed",
+                "session_status": "FAILED",
+                "ack_res": ack_res,
+                "error_code": f"ON_REQUEST_HTTP_{ack_sc}",
+                "error_message": err_msg,
+            }
 
         push_payload, status_items = await cls.assemble_and_encrypt_entries(db, request, consent)
 
-        push_ok = True
-        push_res: dict[str, Any] = {"status_code": 200}
-        if push_payload.entries:
-            push_res = await abdm_client.push_encrypted_health_info(
-                data_push_url=request.hiRequest.dataPushUrl,
-                payload=push_payload.model_dump(mode="json"),
-            )
-            sc = int(push_res.get("status_code", 503))
-            push_ok = (200 <= sc < 300) and ("error" not in push_res)
+        # Re-verify consent is still active/unexpired right before pushing PHI
+        active_consent = await ConsentService.get_valid_consent(db, request.hiRequest.consent.id)
+        if active_consent is None:
+            for item in status_items:
+                if item.hiStatus == "OK":
+                    item.hiStatus = "ERRORED"
+                    item.description = "Consent revoked or expired before data push"
+            push_ok = False
+            push_res: dict[str, Any] = {"status_code": 403, "error": "Consent revoked or expired before data push"}
+        else:
+            push_ok = True
+            push_res = {"status_code": 200}
+            if push_payload.entries:
+                push_res = await abdm_client.push_encrypted_health_info(
+                    data_push_url=request.hiRequest.dataPushUrl,
+                    payload=push_payload.model_dump(mode="json"),
+                )
+                sc = int(push_res.get("status_code", 503))
+                push_ok = (200 <= sc < 300) and ("error" not in push_res)
 
         if not push_ok:
             for item in status_items:
@@ -398,7 +516,7 @@ class DataTransferService:
                     item.description = f"HIU data push failed (HTTP {push_res.get('status_code', 503)})"
 
         session_status = "TRANSFERRED" if (push_ok and any(i.hiStatus == "OK" for i in status_items)) else "FAILED"
-        if push_ok and not push_payload.entries:
+        if push_ok and not status_items:
             # Valid consent with zero matching records in dateRange -> TRANSFERRED with empty statusResponses
             session_status = "TRANSFERRED"
 
@@ -408,20 +526,36 @@ class DataTransferService:
             session_status=session_status,
         )
         notify_res = await abdm_client.post_hi_notify(notify_payload.model_dump(mode="json", exclude_none=True))
+        notify_sc = int(notify_res.get("status_code", 503)) if isinstance(notify_res, dict) else 503
+        notify_ok = (200 <= notify_sc < 300) and (not isinstance(notify_res, dict) or "error" not in notify_res)
+
+        err_code: Optional[str] = None
+        err_message: Optional[str] = None
+        if not push_ok:
+            err_code = f"PUSH_HTTP_{push_res.get('status_code', 503)}"
+            err_message = str(push_res.get("error") or push_res.get("body") or "Push failed")[:500]
+        elif not notify_ok:
+            err_code = f"NOTIFY_HTTP_{notify_sc}"
+            err_message = str(notify_res.get("error") or notify_res.get("body") or "Notify failed")[:500] if isinstance(notify_res, dict) else "Notify failed"
+        elif session_status == "FAILED":
+            err_code = "HI_ASSEMBLY_OR_ENCRYPTION_FAILED"
+            err_message = status_items[0].description if status_items else "All entries failed processing"
 
         if hi_record is not None:
             hi_record.entries_pushed = len(push_payload.entries) if push_ok else 0
-            hi_record.status = session_status
-            if not push_ok:
-                hi_record.error_code = f"PUSH_HTTP_{push_res.get('status_code', 503)}"
-                hi_record.error_message = str(push_res.get("error") or push_res.get("body") or "Push failed")[:500]
+            hi_record.status = session_status if notify_ok else "FAILED"
+            if err_code:
+                hi_record.error_code = err_code
+                hi_record.error_message = err_message
             await db.commit()
 
         return {
-            "stage": "completed",
-            "session_status": session_status,
+            "stage": "completed" if notify_ok else "notify_dispatch_failed",
+            "session_status": session_status if notify_ok else "FAILED",
             "entries_pushed": len(push_payload.entries) if push_ok else 0,
             "ack_res": ack_res,
             "push_res": push_res,
             "notify_res": notify_res,
+            "error_code": err_code,
+            "error_message": err_message,
         }
