@@ -21,3 +21,4 @@ docs/
 mock_client/
 *.md
 *.txt
+!requirements.txt

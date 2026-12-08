@@ -1,17 +1,40 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: medtatvaa_abdm_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-abdm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-abdm_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-abdm_gateway}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-abdm} -d ${POSTGRES_DB:-abdm_gateway}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   gateway:
     build: .
     container_name: medtatvaa_abdm_gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "8000:8000"
     env_file:
       - .env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:////app/data/gateway.db}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-abdm}:${POSTGRES_PASSWORD:-abdm_dev_pass}@postgres:5432/${POSTGRES_DB:-abdm_gateway}
+      PROXY_HEADERS: "true"
+      FORWARDED_ALLOW_IPS: "*"
     volumes:
       - gateway_data:/app/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health/live"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -20,3 +43,4 @@ services:
 
 volumes:
   gateway_data:
+  postgres_data:
