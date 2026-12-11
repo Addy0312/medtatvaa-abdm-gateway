@@ -16,7 +16,7 @@ HIP side only. M1 (ABHA verification) is a working mock for now. M3 (HIU) is out
 
 ## Stack
 
-Python 3.12 (verified on 3.10), FastAPI 0.115, Pydantic v2, async SQLAlchemy 2.0 with Alembic, SQLite for dev and Postgres (asyncpg) as the production target, httpx, cryptography, pytest with pytest-asyncio, Docker.
+Python 3.12, FastAPI 0.115, Pydantic v2, async SQLAlchemy 2.0 with Alembic, SQLite for dev and PostgreSQL 16 (`asyncpg`, verified in Docker) as the production target, httpx, cryptography, pytest with pytest-asyncio, Docker Compose.
 
 ## Quickstart
 
@@ -32,7 +32,7 @@ python start.py                    # runs alembic upgrade head, then uvicorn on 
 
 API docs: http://localhost:8000/docs. Health check: `GET /api/v1/health`.
 
-Docker: `docker compose up --build` (reads `.env`).
+Docker (Gateway + PostgreSQL 16): `docker compose up -d --build` (reads `.env`; Postgres exposed on `localhost:5433`, Gateway on `localhost:8000`).
 
 ## Configuration
 
@@ -44,7 +44,7 @@ All settings come from `.env`, which is gitignored and must never be committed. 
 pytest
 ```
 
-396 tests as of `master` `9737556`. Per-day verification notes live in `docs/` (`day15-repair-verification.md`, `day16-verification.md` through `day19-verification.md`, `v3-migration-verification.md`, `sandbox-session-check.md`).
+445 passed, 1 skipped (optional `abdm_ecdh` interop), `ruff check .` clean, `mypy app` clean. Per-day verification notes live in `docs/` (`day15-repair-verification.md`, `day16-verification.md` through `day19-verification.md`, `v3-migration-verification.md`, `sandbox-session-check.md`).
 
 ## Project layout
 

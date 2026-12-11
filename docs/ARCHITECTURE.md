@@ -22,17 +22,18 @@ The Medtatvaa ABDM Gateway is a standalone **Health Information Provider (HIP)**
    - `POST /api/v3/consent/request/hip/notify` → outbound `consent/v3/request/hip/on-notify`
    - `POST /api/v3/hip/health-information/request` → outbound `on-request` → FHIR bundle assembly + validation + Fidelius AES-256-GCM encryption → push to HIU `dataPushUrl` → outbound `health-information/notify`.
 
-## 4. Persistence Model (Alembic Revisions `f5d1f786413e` → `20261206_0023`)
-- `gateway_transactions`: idempotent transaction state machine (`CREATED`, `PENDING`, `LINKED`, `SHARED`, `COMPLETED`, `FAILED_RETRYABLE`, `FAILED_FINAL`).
+## 4. Persistence Model (Alembic Revisions `f5d1f786413e` → `20261206_0024`)
+- `gateway_transactions`: idempotent transaction state machine (`CREATED`, `PENDING`, `LINKED`, `SHARED`, `COMPLETED`, `FAILED_RETRYABLE`, `FAILED_FINAL`) with SHA-256 `request_hash` payload-conflict enforcement (`409`).
+- `patients`: registered local patient records (`local_patient_id`, `abha_address`, `name`, `gender`, `year_of_birth`, `mobile`).
 - `care_contexts`: local patient/study references mapped to lowercased `abha_address`.
-- `link_sessions`: OTP sessions with 15-minute expiry and atomic 3-attempt lockout.
+- `link_sessions`: HMAC-SHA256 hashed OTP sessions with 15-minute expiry and atomic 3-attempt lockout.
 - `link_tokens`: 180-day ABDM v3 HIP link tokens (evicted on `ABDM-1038`).
 - `consent_artefacts`: consent state machine (`REVOKED`/`EXPIRED`/`DENIED` are terminal and cannot be resurrected by replayed `GRANTED`).
-- `diagnostic_reports`: canonical ultrasound JSON keyed by `(abha_address, care_context_reference, local_report_id)`.
+- `diagnostic_reports`: canonical ultrasound/imaging JSON keyed by `(abha_address, care_context_reference, local_report_id)`.
 - `health_information_requests`: HI request lifecycle & push counts.
-- `dead_letter_events`: failed outbound ABDM dispatches for operator inspection & replay.
+- `dead_letter_events`: failed outbound ABDM dispatches with replay header metadata (`include_hip_id`, `headers_json`) and atomic `PENDING_RETRY → REPLAYING` locks.
 
 ## 5. Resilience & Security Controls
-- **Inbound Auth**: Optional/configurable RS256/HS256 Bearer JWT verification on `/api/v3/*` (`ABDM_VERIFY_WEBHOOK_JWT`), RSA-SHA256 consent signature verification (`ABDM_VERIFY_CONSENT_SIGNATURE`), and constant-time `X-API-Key` enforcement on `/api/v1/*` (`INTERNAL_API_KEY`).
-- **Outbound Resilience**: Pooled `httpx.AsyncClient`, lock-protected 401 token invalidation, 3-state `CircuitBreaker`, exponential backoff retries, and persistent DLQ (`/api/v1/dlq`).
-- **Observability & Privacy**: Automatic `PhiSecretRedactionFilter` on root logger redacting Bearer tokens, `SBX_` secrets, ABHA addresses/numbers, OTPs, and mobiles; Kubernetes `/api/v1/health/live` & `/api/v1/health/ready` probes; security response headers and 15 MiB request body limit.
+- **Inbound Auth**: Fail-closed startup validation outside `local`/`test`; RS256/HS256 Bearer JWT verification with finite `exp` requirement, algorithm-confusion protection, and TTL-cached JWKS/`kid` lookup (`ABDM_VERIFY_WEBHOOK_JWT`, `ABDM_JWT_JWKS_URL`); raw-JSON RSA-SHA256 consent signature verification (`ABDM_VERIFY_CONSENT_SIGNATURE`); constant-time `X-API-Key` enforcement on `/api/v1/*` (`INTERNAL_API_KEY`).
+- **Outbound Resilience & SSRF Guard**: Pooled `httpx.AsyncClient`, lock-protected 401 token invalidation, 3-state `CircuitBreaker` (single-probe `HALF_OPEN`, isolated from third-party HIU pushes), SSRF validation on `dataPushUrl`, capped jittered exponential backoff retries wired into v3 dispatches, and persistent DLQ (`/api/v1/dlq`).
+- **Observability & Privacy**: Automatic `PhiSecretRedactionFilter` + `RedactingFormatter` on root, Uvicorn, and SQLAlchemy loggers redacting Bearer/JWT tokens, `SBX_` secrets, hyphenated secret headers, ABHA addresses/numbers, Aadhaar, OTPs, and mobiles (including tracebacks); Kubernetes `/api/v1/health/live` & `/api/v1/health/ready` probes; pure-ASGI streaming 15 MiB request body limit and security headers.

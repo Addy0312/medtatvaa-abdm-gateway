@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Medtatvaa ABDM Gateway API",
-    "description": "Standalone REST API contract for MistiqRad and iMagic Neo integration",
+    "description": "Standalone REST API contract for MistiqRad and iMagic Neo integration (v1.0.0)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -24,18 +24,134 @@
       }
     },
     {
-      "name": "Register Patient",
+      "name": "Liveness Probe",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/health/live",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "health",
+            "live"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Readiness Probe",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/v1/health/ready",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "health",
+            "ready"
+          ]
+        }
+      }
+    },
+    {
+      "name": "M1 - Initiate ABHA Verification",
       "request": {
         "method": "POST",
         "header": [
           {
-            "key": "x-idempotency-key",
-            "value": "req-patient-001",
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
             "type": "text"
           },
           {
             "key": "Content-Type",
             "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "x-idempotency-key",
+            "value": "req-abha-001",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"abha_address\": \"sandbox-user@sbx\",\n  \"auth_mode\": \"MOBILE_OTP\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/abha/verify-or-link",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "abha",
+            "verify-or-link"
+          ]
+        }
+      }
+    },
+    {
+      "name": "M1 - Confirm ABHA OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_id\": \"{{transaction_id}}\",\n  \"otp\": \"123456\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/abha/confirm-otp",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "abha",
+            "confirm-otp"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Register Patient",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "x-idempotency-key",
+            "value": "req-patient-001",
             "type": "text"
           }
         ],
@@ -57,18 +173,47 @@
       }
     },
     {
+      "name": "List Patients",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/patients",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "patients"
+          ]
+        }
+      }
+    },
+    {
       "name": "Create Care Context",
       "request": {
         "method": "POST",
         "header": [
           {
-            "key": "x-idempotency-key",
-            "value": "req-cc-001",
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
             "type": "text"
           },
           {
             "key": "Content-Type",
             "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "x-idempotency-key",
+            "value": "req-cc-001",
             "type": "text"
           }
         ],
@@ -90,18 +235,86 @@
       }
     },
     {
-      "name": "Submit Canonical Diagnostic Report",
+      "name": "List Care Contexts",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/care-contexts",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "care-contexts"
+          ]
+        }
+      }
+    },
+    {
+      "name": "M2 - HIP-Initiated Care Context Link",
       "request": {
         "method": "POST",
         "header": [
           {
-            "key": "x-idempotency-key",
-            "value": "req-report-001",
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
             "type": "text"
           },
           {
             "key": "Content-Type",
             "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "x-idempotency-key",
+            "value": "req-hiplink-001",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"abha_address\": \"sandbox-user@sbx\",\n  \"local_patient_id\": \"P12345\",\n  \"patient_name\": \"Test Patient\",\n  \"gender\": \"F\",\n  \"year_of_birth\": 1980,\n  \"care_context_references\": [\n    \"US-2026-0001\"\n  ]\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/care-contexts/hip-link",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "care-contexts",
+            "hip-link"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Submit Canonical Diagnostic Report",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "x-idempotency-key",
+            "value": "req-report-001",
             "type": "text"
           }
         ],
@@ -124,10 +337,41 @@
       }
     },
     {
+      "name": "List Diagnostic Reports (Metadata)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/records/diagnostic-reports",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "records",
+            "diagnostic-reports"
+          ]
+        }
+      }
+    },
+    {
       "name": "Get Transaction Status",
       "request": {
         "method": "GET",
-        "header": [],
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
         "url": {
           "raw": "{{base_url}}/api/v1/transactions/{{transaction_id}}",
           "host": [
@@ -141,6 +385,82 @@
           ]
         }
       }
+    },
+    {
+      "name": "List Dead-Letter Queue Events",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/dlq",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "dlq"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Replay DLQ Event",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/dlq/{{dlq_event_id}}/replay",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "dlq",
+            "{{dlq_event_id}}",
+            "replay"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Discard DLQ Event",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/dlq/{{dlq_event_id}}/discard",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "dlq",
+            "{{dlq_event_id}}",
+            "discard"
+          ]
+        }
+      }
     }
   ],
   "variable": [
@@ -150,8 +470,18 @@
       "type": "string"
     },
     {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "transaction_id",
       "value": "gw_example_id",
+      "type": "string"
+    },
+    {
+      "key": "dlq_event_id",
+      "value": "dlq_example_id",
       "type": "string"
     }
   ]
