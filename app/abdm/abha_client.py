@@ -186,7 +186,7 @@ class AbhaV3Client:
             "loginId": encrypted_id,
             "otpSystem": otp_system,
         }
-        url = f"{self.base_url}/abha/api/v3/phr/app/login/request/otp"
+        url = f"{self.base_url}/abha/api/v3/phr/web/login/abha/request/otp"
         return await self._post_with_auth_retry(url, payload)
 
     async def verify_login_otp(
@@ -196,7 +196,7 @@ class AbhaV3Client:
         *,
         scope: Optional[list[str]] = None,
     ) -> dict[str, Any]:
-        """POST /abha/api/v3/phr/app/login/verify with RSA-OAEP encrypted OTP."""
+        """POST /abha/api/v3/phr/web/login/abha/verify with RSA-OAEP encrypted OTP."""
         pub_pem = await self.fetch_public_certificate()
         encrypted_otp = encrypt_abha_v3_field(otp, pub_pem)
         payload = {
@@ -206,7 +206,7 @@ class AbhaV3Client:
                 "otp": {"txnId": txn_id, "otpValue": encrypted_otp},
             },
         }
-        url = f"{self.base_url}/abha/api/v3/phr/app/login/verify"
+        url = f"{self.base_url}/abha/api/v3/phr/web/login/abha/verify"
         return await self._post_with_auth_retry(url, payload)
 
 

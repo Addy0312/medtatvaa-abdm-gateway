@@ -28,6 +28,10 @@ def _parse_live_profile(body: Any, fallback_abha: str) -> AbhaProfileData:
     raw_tokens = data.get("tokens")
     tokens: dict[str, Any] = raw_tokens if isinstance(raw_tokens, dict) else {}
     raw_user = data.get("user")
+    if not isinstance(raw_user, dict):
+        raw_users = data.get("users")
+        if isinstance(raw_users, list) and raw_users and isinstance(raw_users[0], dict):
+            raw_user = raw_users[0]
     user: dict[str, Any] = raw_user if isinstance(raw_user, dict) else data
     year_raw = user.get("yearOfBirth") or user.get("yob") or 1990
     try:
