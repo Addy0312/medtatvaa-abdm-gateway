@@ -423,3 +423,67 @@ async def test_abha_service_production_gate_and_otp_lockout():
         # 4th attempt locked even with valid test OTP
         with pytest.raises(AbhaInvalidException, match="Maximum OTP"):
             await AbhaService.confirm_otp(db, res.transaction_id, "123456")
+
+
+@pytest.mark.asyncio
+async def test_hi_push_is_paginated_and_stops_on_failed_page():
+    from types import SimpleNamespace
+
+    from app.schemas.abdm.data_flow import DataPushEntry, DataPushPayload, HIStatusResponseItem
+
+    hiu = generate_key_material()
+    hip = generate_key_material()
+    tx = uuid.uuid4()
+    km = KeyMaterial(
+        cryptoAlg="ECDH",
+        curve="Curve25519",
+        dhPublicKey=DHPublicKey(
+            expiry=datetime.now(timezone.utc) + timedelta(hours=1),
+            parameters="Curve25519/32byte random key",
+            keyValue=hip.public_key_b64,
+        ),
+        nonce=hip.nonce_b64,
+    )
+    entries = [
+        DataPushEntry(content=f"c{i}", checksum="x", careContextReference=f"CC-{i}") for i in range(5)
+    ]
+    payload = DataPushPayload(transactionId=tx, entries=entries, keyMaterial=km)
+    status_items = [HIStatusResponseItem(careContextReference=f"CC-{i}", hiStatus="OK", description="ok") for i in range(5)]
+    request = HealthInformationRequest(
+        transactionId=tx,
+        hiRequest=HIRequestBody(
+            consent=HIConsentReference(id="c-page"),
+            dateRange=HIDateRange(**{"from": datetime(2020, 1, 1, tzinfo=timezone.utc), "to": datetime(2030, 1, 1, tzinfo=timezone.utc)}),
+            dataPushUrl="https://hiu.example.com/push",
+            keyMaterial=km.model_copy(update={"nonce": hiu.nonce_b64}),
+        ),
+    )
+    ack = SimpleNamespace(error=None, model_dump=lambda **_: {})
+    consent = SimpleNamespace()
+    ok = {"status_code": 202, "body": {}}
+
+    async def run(push_side_effect):
+        push = AsyncMock(side_effect=push_side_effect)
+        with (
+            patch.object(settings, "HI_PUSH_PAGE_SIZE", 2),
+            patch.object(DataTransferService, "validate_and_ack_request", AsyncMock(return_value=(ack, consent, None))),
+            patch.object(DataTransferService, "assemble_and_encrypt_entries", AsyncMock(return_value=(payload, status_items))),
+            patch("app.services.data_transfer_service.ConsentService.get_valid_consent", AsyncMock(return_value=consent)),
+            patch("app.services.data_transfer_service.abdm_client.post_hi_on_request", AsyncMock(return_value=ok)),
+            patch("app.services.data_transfer_service.abdm_client.post_hi_notify", AsyncMock(return_value=ok)),
+            patch("app.services.data_transfer_service.abdm_client.push_encrypted_health_info", push),
+        ):
+            out = await DataTransferService.process_full_hi_request(None, uuid.uuid4(), request)  # type: ignore[arg-type]
+        return out, push
+
+    out, push = await run([ok, ok, ok])
+    assert push.await_count == 3
+    pages = [c.kwargs["payload"] for c in push.await_args_list]
+    assert [p["pageNumber"] for p in pages] == [0, 1, 2]
+    assert {p["pageCount"] for p in pages} == {3}
+    assert [len(p["entries"]) for p in pages] == [2, 2, 1]
+    assert out["session_status"] == "TRANSFERRED"
+
+    out_fail, push_fail = await run([ok, {"status_code": 503, "error": "down"}])
+    assert push_fail.await_count == 2
+    assert out_fail["session_status"] == "FAILED"

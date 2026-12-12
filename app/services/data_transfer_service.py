@@ -502,12 +502,23 @@ class DataTransferService:
             push_ok = True
             push_res = {"status_code": 200}
             if push_payload.entries:
-                push_res = await abdm_client.push_encrypted_health_info(
-                    data_push_url=request.hiRequest.dataPushUrl,
-                    payload=push_payload.model_dump(mode="json"),
-                )
-                sc = int(push_res.get("status_code", 503))
-                push_ok = (200 <= sc < 300) and ("error" not in push_res)
+                page_size = max(1, settings.HI_PUSH_PAGE_SIZE)
+                chunks = [
+                    push_payload.entries[i : i + page_size]
+                    for i in range(0, len(push_payload.entries), page_size)
+                ]
+                for page_number, chunk in enumerate(chunks):
+                    page_payload = push_payload.model_copy(
+                        update={"entries": chunk, "pageNumber": page_number, "pageCount": len(chunks)}
+                    )
+                    push_res = await abdm_client.push_encrypted_health_info(
+                        data_push_url=request.hiRequest.dataPushUrl,
+                        payload=page_payload.model_dump(mode="json"),
+                    )
+                    sc = int(push_res.get("status_code", 503))
+                    push_ok = (200 <= sc < 300) and ("error" not in push_res)
+                    if not push_ok:
+                        break
 
         if not push_ok:
             for item in status_items:

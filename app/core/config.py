@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     MAX_REQUEST_BODY_BYTES: int = 15 * 1024 * 1024  # 15 MiB
 
     # Outbound Retry & Circuit Breaker (Days 26 & 30)
+    HI_PUSH_PAGE_SIZE: int = 5
     ABDM_RETRY_MAX_ATTEMPTS: int = 3
     ABDM_RETRY_BASE_DELAY_SECONDS: float = 0.25
     ABDM_RETRY_MAX_DELAY_SECONDS: float = 10.0

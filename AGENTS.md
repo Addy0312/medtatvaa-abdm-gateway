@@ -15,7 +15,7 @@ Standing rules from Aditya (the repo owner) for any AI agent that touches this c
 
 ## 3. Verification standard (required for every delivered change)
 
-- Run the full test suite: `pytest` must stay green (445 passed, 1 skipped), along with `ruff check .` and `mypy app`.
+- Run the full test suite: `pytest` must stay green (446 passed, 1 skipped), along with `ruff check .` and `mypy app`.
 - Prove the change with a real app run, not just imports.
 - Exercise failure cases, not only the happy path.
 - List explicitly what was NOT verified (for example Postgres, the live ABDM sandbox, Windows/Python 3.12).

@@ -44,7 +44,7 @@ All settings come from `.env`, which is gitignored and must never be committed. 
 pytest
 ```
 
-445 passed, 1 skipped (optional `abdm_ecdh` interop), `ruff check .` clean, `mypy app` clean. Per-day verification notes live in `docs/` (`day15-repair-verification.md`, `day16-verification.md` through `day19-verification.md`, `v3-migration-verification.md`, `sandbox-session-check.md`).
+446 passed, 1 skipped (optional `abdm_ecdh` interop), `ruff check .` clean, `mypy app` clean. Per-day verification notes live in `docs/` (`day15-repair-verification.md`, `day16-verification.md` through `day19-verification.md`, `v3-migration-verification.md`, `sandbox-session-check.md`).
 
 ## Project layout
 
