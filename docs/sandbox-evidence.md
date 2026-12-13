@@ -17,7 +17,12 @@ Credentials: Medtatvaa `SBX_` sandbox credentials loaded from local `.env` (reda
    - `POST /abha/api/v3/phr/web/login/abha/search` → **HTTP 200** (`status: ACTIVE`, `authMethods: ["MOBILE_OTP", "AADHAAR_OTP"]`).
    - `POST /abha/api/v3/phr/web/login/abha/request/otp` (REQUEST-ID `320405dc-0971-4a63-9f21-90a35e906641`) → **HTTP 200** (`txnId: c2fb3103-4d75-4f02-87c3-390d39a81680`, SMS OTP delivered to `******8318`).
    - `POST /abha/api/v3/phr/web/login/abha/verify` (REQUEST-ID `9fe00b83-d263-4434-9f0b-5203af997cef`) → **HTTP 200** (`authResult: "success"`, `"message": "OTP verified successfully"`, `kycStatus: "VERIFIED"`, user token & refresh token issued and redacted).
-5. **Public HTTPS Ingress → Docker Gateway → PostgreSQL 16**
+5. **Live ABDM M2 HIP Registration & HIP-Initiated Linking (`dev.abdm.gov.in` ↔ ngrok ↔ Docker Gateway ↔ PostgreSQL 16)**
+   - Facility `IN3310002483` (`Medtatvaa Demo Imaging`) linked to Bridge `SBX_<REDACTED>` (`GET /api/hiecm/gateway/v3/bridge-services` → `200 OK`, `types: ["HIP", "HIU"]`, `active: true`).
+   - `POST /api/v1/records/diagnostic-report` → `202 Accepted` (care context `US-LIVE-158164` persisted).
+   - `POST /api/v1/care-contexts/hip-link` → outbound `POST /api/hiecm/v3/token/generate-token` → live ABDM (`13.203.245.166`) callback `POST /api/v3/hip/token/on-generate-token` → `200 OK` (180-day `link_token` stored in Postgres `link_tokens`).
+   - Outbound `POST /api/hiecm/hip/v3/link/carecontext` (with `patient: [...]` list & 14-digit `abhaNumber`) → live ABDM (`13.203.245.166`) callback `POST /api/v3/link/on_carecontext` → `200 OK` (`care_contexts.is_linked = 1` in Postgres for `US-LIVE-158164`).
+6. **Public HTTPS Ingress → Docker Gateway → PostgreSQL 16**
    - `GET https://<ngrok-domain>/api/v1/health` → `200 OK` (`database: connected`).
    - `POST https://<ngrok-domain>/api/v3/consent/request/hip/notify` → `202 ACCEPTED` (persisted to Postgres 16).
 

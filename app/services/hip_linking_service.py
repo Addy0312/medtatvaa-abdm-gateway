@@ -164,19 +164,22 @@ class HipLinkingService:
                 code="IDEMPOTENCY_CONFLICT",
             ) from exc
 
+        digits_abha_num = "".join(ch for ch in (abha_number or "") if ch.isdigit()) or None
         outbound_payload = LinkCareContextRequest(
-            abhaNumber=abha_number,
+            abhaNumber=digits_abha_num,
             abhaAddress=normalized_abha,
-            patient=LinkCareContextPatient(
-                referenceNumber=local_patient_id,
-                display=patient_display,
-                careContexts=[
-                    LinkCareContextItem(referenceNumber=ref, display=disp)
-                    for ref, disp in care_contexts
-                ],
-                hiType="DiagnosticReport",
-                count=len(care_contexts),
-            ),
+            patient=[
+                LinkCareContextPatient(
+                    referenceNumber=local_patient_id,
+                    display=patient_display,
+                    careContexts=[
+                        LinkCareContextItem(referenceNumber=ref, display=disp)
+                        for ref, disp in care_contexts
+                    ],
+                    hiType="DiagnosticReport",
+                    count=len(care_contexts),
+                )
+            ],
         )
         result = await abdm_client.link_care_contexts(
             payload=outbound_payload.model_dump(mode="json", exclude_none=True),

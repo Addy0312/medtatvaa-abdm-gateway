@@ -2,7 +2,7 @@
 
 Goal: Medtatvaa HIP gateway (M1 + M2) proven against the ABDM sandbox, then handed over.
 Role: Health Information Provider. Out of scope: M3/HIU, production credentials, WASA, wiring MistiqRad/iMagic.
-Updated: 2026-12-13. Progress: 11 of 16 steps done (69%).
+Updated: 2026-12-13. Progress: 12 of 16 steps done (75%).
 
 | # | Step | Status | Evidence |
 |---|---|---|---|
@@ -17,8 +17,8 @@ Updated: 2026-12-13. Progress: 11 of 16 steps done (69%).
 | 9 | Live M1: ABHA address login by mobile OTP | done | search/request/verify all 200, 2026-12-12 |
 | 10 | Docs, OpenAPI, Postman, `.env.example`, handover | done | `docs/HANDOVER.md` |
 | 11 | Mock clients | done | `mock_client/` |
-| 12 | Link a HIP (HFR facility) to the client ID | blocked | needs facility eSign + Software Linkage on `hspsbx.abdm.gov.in`; `services` is still `[]` |
-| 13 | Live M2: discover, link, consent, HI request, encrypted push, notify | pending | depends on 12 |
+| 12 | Link a HIP (HFR facility) to the client ID | done | `IN3310002483` (`Medtatvaa Demo Imaging`) active in `/bridge-services` |
+| 13 | Live M2: HIP link + consent + HI request + encrypted push | in progress | Live HIP link (`on-generate-token` + `on_carecontext`, `US-LIVE-158164` `is_linked=1`) verified 2026-12-13; PHR consent/HI fetch ready to trigger |
 | 14 | Decide `DiagnosticReport.media` and stored PDF | blocked | question to Medtatvaa |
 | 15 | SMS OTP provider for linking | blocked | needs Medtatvaa provider and DLT template |
 | 16 | Clean-machine check, repo transfer, walkthrough | pending | see `docs/HANDOVER.md` section 4 |

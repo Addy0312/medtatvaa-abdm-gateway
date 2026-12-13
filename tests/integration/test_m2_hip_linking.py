@@ -246,8 +246,8 @@ async def test_full_v3_pipeline_and_token_not_logged(db_session: AsyncSession, c
     link_payload, passed_token, link_req_id = link_calls[0]
     assert passed_token == secret_link_token
     assert link_req_id is not None
-    assert link_payload["patient"]["count"] == 2
-    assert len(link_payload["patient"]["careContexts"]) == 2
+    assert link_payload["patient"][0]["count"] == 2
+    assert len(link_payload["patient"][0]["careContexts"]) == 2
 
     await HipLinkingService.handle_on_carecontext(
         db_session,

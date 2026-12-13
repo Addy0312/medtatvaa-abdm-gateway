@@ -33,7 +33,7 @@ class LinkCareContextPatient(BaseModel):
 class LinkCareContextRequest(BaseModel):
     abhaNumber: Optional[str] = Field(default=None)
     abhaAddress: str = Field(..., min_length=1)
-    patient: LinkCareContextPatient
+    patient: List[LinkCareContextPatient]
 
 
 # --- Inbound v3 Callbacks from ABDM ---
