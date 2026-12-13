@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.core.config import settings
 from app.core.database import Base, get_db
 from app.main import app
 from app.models.entities import (
@@ -195,7 +196,7 @@ async def test_e2e_report_to_consent_to_encrypted_hi_push_and_decrypt(
         r_hi = await client.post(
             "/api/v3/hip/health-information/request",
             json=hi_body,
-            headers={"REQUEST-ID": req_id, "TIMESTAMP": now.isoformat(), "X-HIP-ID": "SBX-FACILITY-001"},
+            headers={"REQUEST-ID": req_id, "TIMESTAMP": now.isoformat(), "X-HIP-ID": settings.ABDM_HIP_ID},
         )
         assert r_hi.status_code == 202
         assert r_hi.json() == {"status": "ACCEPTED"}

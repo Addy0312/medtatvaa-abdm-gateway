@@ -231,7 +231,7 @@ class DataTransferService:
 
         # 3. Validate HIU KeyMaterial (ECDH / Curve25519 / non-expired / valid public point & nonce)
         km = hi_req.keyMaterial
-        if km.cryptoAlg != CRYPTO_ALG_ECDH or km.curve != CURVE_CURVE25519:
+        if km.cryptoAlg.strip().upper() != CRYPTO_ALG_ECDH.upper() or km.curve.strip().lower() != CURVE_CURVE25519.lower():
             payload, _, rec = _reject("ABDM-1102", f"Unsupported keyMaterial algorithm/curve: {km.cryptoAlg}/{km.curve}")
             await db.commit()
             return payload, None, rec
