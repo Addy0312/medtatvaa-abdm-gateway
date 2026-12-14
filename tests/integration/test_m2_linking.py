@@ -28,7 +28,7 @@ def _v3_headers(request_id: str | None = None) -> dict[str, str]:
     return {
         "REQUEST-ID": request_id or str(uuid4()),
         "TIMESTAMP": "2026-12-05T10:00:00.000Z",
-        "X-HIP-ID": "SBX-FACILITY-001",
+        "X-HIP-ID": settings.ABDM_HIP_ID,
     }
 
 

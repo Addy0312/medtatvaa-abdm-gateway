@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api.v3.discovery import _handle_discovery_background, router as discovery_router
+from app.core.config import settings
 from app.core.database import Base, get_db
 from app.models.entities import CareContextRecord, GatewayTransaction, TransactionStatus
 from app.schemas.abdm.discovery import CareContextDiscoverRequest
@@ -41,7 +42,7 @@ def _v3_headers(request_id: str | None = None) -> dict[str, str]:
     return {
         "REQUEST-ID": request_id or str(uuid4()),
         "TIMESTAMP": "2026-12-05T10:00:00.000Z",
-        "X-HIP-ID": "SBX-FACILITY-001",
+        "X-HIP-ID": settings.ABDM_HIP_ID,
     }
 
 

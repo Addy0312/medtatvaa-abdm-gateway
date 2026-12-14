@@ -29,6 +29,10 @@ Credentials: Medtatvaa `SBX_` sandbox credentials loaded from local `.env` (reda
      - `POST /api/v3/link/on_carecontext` (`13.203.243.253`) → `200 OK`
      - `POST /api/v3/consent/request/hip/notify` (`65.0.113.207`) → `202 Accepted` (`GRANTED`)
      - `POST /api/v3/hip/health-information/request` (`13.203.245.166`, `abdm_request_id: 8eec9eec-3d6e-42c5-a5a3-8efc70d6da91`) → `202 Accepted` → Fidelius X.509 SPKI + AES-256-GCM encrypted FHIR R4 bundle pushed & accepted by live NHA HIU + `health-information/notify` accepted → Postgres `health_information_requests.status = 'TRANSFERRED'`, `entries_pushed = 1`, `error_code = NULL`.
+   - **Live ABHA Sandbox PHR Rendered Imaging Report (`phrsbx.abdm.gov.in`):**
+
+![Live ABHA Sandbox PHR Rendered Imaging Report](evidence/live-phr-imaging-report.png)
+
 6. **Public HTTPS Ingress → Docker Gateway → PostgreSQL 16**
    - `GET https://<ngrok-domain>/api/v1/health` → `200 OK` (`database: connected`).
    - `POST https://<ngrok-domain>/api/v3/consent/request/hip/notify` → `202 ACCEPTED` (persisted to Postgres 16).
