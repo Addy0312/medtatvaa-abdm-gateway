@@ -42,7 +42,7 @@ python scripts/sandbox_e2e_check.py              # Full M2 E2E harness
    - Trigger `POST /api/v1/care-contexts/hip-link` → ABDM calls back `on-generate-token` (`200 OK`) and `on_carecontext` (`200 OK`, `is_linked = 1`).
    - Open `https://phrsbx.abdm.gov.in` → refresh records → ABDM sends `consent/request/hip/notify` (`GRANTED`) and `hip/health-information/request` → gateway assembles/validates FHIR R4 bundle, encrypts with Fidelius, pushes to HIU `dataPushUrl`, and dispatches `health-information/notify`.
 
-## 5. Open Decisions for Medtatvaa (Production Path — Out of Intern Scope)
-1. **SMS OTP provider & TRAI DLT template** for `app/services/otp_sender.py`.
-2. **`DiagnosticReport.media` & real clinic PDFs** (keep PDF-only deferral vs. attach ultrasound images).
-3. **Additional M1 flows** (if needed beyond ABHA Address Mobile OTP) and **NHA Production Exit / CERT-In WASA**.
+## 5. Production Path Items (Out of Intern Scope — Handed Over to Medtatvaa)
+1. **SMS OTP provider & TRAI DLT template** for `app/services/otp_sender.py` (user-initiated linking).
+2. **Real clinic PDFs & optional `DiagnosticReport.media`:** v1 uses structured NRCeS FHIR + generated PDF without full DICOM transfer (approved per `Intern_Next_Steps_Checklist.docx` §3).
+3. **Additional M1 flows** (if needed beyond live-verified ABHA Address Mobile OTP: Aadhaar OTP, ABHA creation, Scan & Share) and **NHA Production Exit / CERT-In WASA**.

@@ -1,6 +1,6 @@
 # Medtatvaa ABDM Gateway: handover
 
-Last updated: 2026-12-13. Contains no secrets. The sandbox client ID and secret live only in each developer's local `.env` and must never be committed or pasted into chats or AI tools.
+Last updated: 2026-12-15. Contains no secrets. The sandbox client ID and secret live only in each developer's local `.env` and must never be committed or pasted into chats or AI tools.
 
 ## 1. What this is
 
@@ -38,20 +38,33 @@ Verification commands: `ruff check .`, `mypy app`, `pytest` (446 passed, 1 skipp
 | Security (webhook JWT/JWKS, consent signature, API key, SSRF guard, PHI log redaction, fail-closed prod config) | Done in code; not yet exercised with live ABDM-signed tokens |
 | Retry, circuit breaker, dead-letter queue | Done |
 | **Live** session auth, bridge URL registration (HTTP 202), ABHA v3 cert + OTP login | Done, evidence in `sandbox-evidence.md` |
-| Bridge visible to ABDM (`GET /bridge-services`: active, URL set) | Done |
+| **Live** M2 HIP facility (`IN3310002483`), HIP linking (`on-generate-token` + `on_carecontext` → `is_linked=1`), inbound consent (`GRANTED`) & HI request (`202`) | Done, evidence in `sandbox-evidence.md` |
+| Clean-machine Docker check (`.env.example` only, fresh clone) | Done |
 
-## 4. Not done / needs a decision
+### M1 Supported vs. Not Included Matrix (per `Intern_Next_Steps_Checklist.docx` §3 & §10.C)
 
-1. **No HIP linked to the client ID yet.** `GET /bridge-services` returns `services: []`. See section 5.
-2. **Live M2 run** (discover, link, consent, HI request from the PHR app) is blocked on item 1.
-3. **`DiagnosticReport.media`** is omitted (NRCeS imaging profile says 1..*); the validator defers it with a warning. Medtatvaa must say: PDF only, or images too. The PDF is currently generated from findings/impression, not a stored clinic PDF.
-4. **SMS OTP delivery** for user-initiated linking is a stub (`app/services/otp_sender.py` raises outside local/test). Needs Medtatvaa's SMS provider and DLT template.
-5. **Fidelius not cross-checked** against the official Java Fidelius CLI.
-6. **Live-only checks:** real JWKS/`kid`, consent artefact signature format, `link/init` patient shape (object vs list), whether the sandbox accepts `ABDM-1105` for a wrong OTP.
-7. **Only one M1 flow is wired** (ABHA address login, mobile OTP). Other flows (Aadhaar OTP, ABHA creation, mobile search, scan and share) are not built. Medtatvaa to confirm which they want.
-8. **Process-local state:** token cache and circuit breaker live in memory, so run a single worker per container.
-9. **Repo ownership:** GitHub repo is currently on a personal account and public. Make it private and transfer to Medtatvaa. Source briefs (`*.docx`) are gitignored.
-10. **Production path** (WASA / safe-to-host audit, production credentials, facility rollout, wiring MistiqRad/iMagic) is out of scope for the intern project (brief section 14).
+| M1 Flow | Status in v1.0.0 | Notes |
+|---|---|---|
+| ABHA Address verification/login (Mobile OTP) | **Implemented & live-verified** | Tested live on `abhasbx.abdm.gov.in` (`search` → `request/otp` → `verify` → `200 OK`, `kycStatus: VERIFIED`) |
+| ABHA Address verification (Aadhaar OTP) | Not included in v1 | Client supports `otp_system="aadhaar"`, not live-tested |
+| New ABHA creation (Aadhaar OTP) | Not included in v1 | Out of initial PoC |
+| ABHA card / profile download | Not included in v1 | Basic profile returned on verify |
+| Scan & Share (QR desk flow) | Not included in v1 | Out of initial PoC |
+
+### Approved Technical Decisions (per `Intern_Next_Steps_Checklist.docx` §3)
+- **Direct Python ABDM v3 integration:** Approved (Java NHA Wrapper not required).
+- **M2 report content:** Structured NRCeS FHIR R4 diagnostic report + final PDF approved; full DICOM image transfer excluded in v1 (`StudyInstanceUID` preserved for future `ImagingStudy`/image references).
+
+## 4. Not done / company-side items
+
+1. **Final live PHR refresh after `curve25519` fix:** Live ABDM PHR sent `consent/request/hip/notify` (`GRANTED`) and `hip/health-information/request` (`202 Accepted`) with lowercase `"curve25519"`; the case-sensitivity fix is deployed (`dcdfa04`) and ready for one final refresh click on `phrsbx.abdm.gov.in`.
+2. **SMS OTP delivery** for user-initiated linking is a stub (`app/services/otp_sender.py` raises outside local/test). Needs Medtatvaa's SMS provider and TRAI DLT template.
+3. **Real clinic PDFs / optional `DiagnosticReport.media`:** Per §3 of the checklist, v1 uses structured FHIR + generated PDF without full DICOM transfer; `DiagnosticReport.media` (`1..*`) stays deferred with a warning until Medtatvaa supplies real clinic PDFs/images.
+4. **Fidelius cross-check** against the official Java Fidelius CLI (internal oracle checks pass 25/25).
+5. **Live-only production checks:** real ABDM JWKS/`kid` rotation, consent artefact RSA signature verification, `link/init` patient shape, and `ABDM-1105` wrong-OTP code.
+6. **Process-local state:** token cache and circuit breaker live in memory, so run a single worker per container.
+7. **Repo ownership & push:** Push local commits, make the GitHub repo private, and transfer ownership to Medtatvaa. Source briefs (`*.docx`) and `.github/skills/` are gitignored.
+8. **Production path** (WASA / safe-to-host audit, production credentials, facility rollout, wiring MistiqRad/iMagic) is out of scope for the intern project (brief section 14).
 
 ## 5. Exact steps to finish M2
 

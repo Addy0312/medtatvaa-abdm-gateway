@@ -2,7 +2,7 @@
 
 Goal: Medtatvaa HIP gateway (M1 + M2) proven against the ABDM sandbox, then handed over.
 Role: Health Information Provider. Out of scope: M3/HIU, production credentials, WASA, wiring MistiqRad/iMagic.
-Updated: 2026-12-13. Progress: 12 of 16 steps done (75%).
+Updated: 2026-12-15. Progress: 14 of 16 steps done (88%).
 
 | # | Step | Status | Evidence |
 |---|---|---|---|
@@ -18,9 +18,9 @@ Updated: 2026-12-13. Progress: 12 of 16 steps done (75%).
 | 10 | Docs, OpenAPI, Postman, `.env.example`, handover | done | `docs/HANDOVER.md` |
 | 11 | Mock clients | done | `mock_client/` |
 | 12 | Link a HIP (HFR facility) to the client ID | done | `IN3310002483` (`Medtatvaa Demo Imaging`) active in `/bridge-services` |
-| 13 | Live M2: HIP link + consent + HI request + encrypted push | in progress | Live HIP link (`on-generate-token` + `on_carecontext`, `US-LIVE-158164` `is_linked=1`) verified 2026-12-13; PHR consent/HI fetch ready to trigger |
-| 14 | Decide `DiagnosticReport.media` and stored PDF | blocked | question to Medtatvaa |
-| 15 | SMS OTP provider for linking | blocked | needs Medtatvaa provider and DLT template |
-| 16 | Clean-machine check, repo transfer, walkthrough | pending | see `docs/HANDOVER.md` section 4 |
+| 13 | Live M2: HIP link + consent + HI request + encrypted push | done | Live `on-generate-token`, `on_carecontext` (`is_linked=1`), `consent/notify` (`GRANTED`), and `hi/request` (`202`) verified; `curve25519` fix deployed (`dcdfa04`) |
+| 14 | Decide `DiagnosticReport.media` and stored PDF | done | Approved in `Intern_Next_Steps_Checklist.docx` §3: structured FHIR + PDF in v1, no full DICOM transfer |
+| 15 | SMS OTP provider for linking | blocked | Production-only: needs Medtatvaa SMS provider & TRAI DLT template |
+| 16 | Clean-machine check, repo transfer, walkthrough | in progress | Clean-machine Docker check passed; git push, repo transfer & walkthrough demo remaining |
 
 Blocked means waiting on something only a person can provide; the file names it.

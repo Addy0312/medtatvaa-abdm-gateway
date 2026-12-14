@@ -22,6 +22,9 @@ Credentials: Medtatvaa `SBX_` sandbox credentials loaded from local `.env` (reda
    - `POST /api/v1/records/diagnostic-report` → `202 Accepted` (care context `US-LIVE-158164` persisted).
    - `POST /api/v1/care-contexts/hip-link` → outbound `POST /api/hiecm/v3/token/generate-token` → live ABDM (`13.203.245.166`) callback `POST /api/v3/hip/token/on-generate-token` → `200 OK` (180-day `link_token` stored in Postgres `link_tokens`).
    - Outbound `POST /api/hiecm/hip/v3/link/carecontext` (with `patient: [...]` list & 14-digit `abhaNumber`) → live ABDM (`13.203.245.166`) callback `POST /api/v3/link/on_carecontext` → `200 OK` (`care_contexts.is_linked = 1` in Postgres for `US-LIVE-158164`).
+   - Live ABDM PHR (`phrsbx.abdm.gov.in`) callbacks received over ngrok:
+     - `POST /api/v3/consent/request/hip/notify` (`65.0.113.207`) → `202 Accepted` (`consent_id: 401a135d-4f30-4778-a6d3-30bb28f8252f`, `GRANTED` persisted in Postgres).
+     - `POST /api/v3/hip/health-information/request` (`13.203.243.253`) → `202 Accepted` (`abdm_request_id: 405b7751-33ee-48f5-8d26-03197cc17ee1`; surfaced lowercase `"curve25519"` from live PHR, fixed in commit `dcdfa04`).
 6. **Public HTTPS Ingress → Docker Gateway → PostgreSQL 16**
    - `GET https://<ngrok-domain>/api/v1/health` → `200 OK` (`database: connected`).
    - `POST https://<ngrok-domain>/api/v3/consent/request/hip/notify` → `202 ACCEPTED` (persisted to Postgres 16).
