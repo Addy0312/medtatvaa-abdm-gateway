@@ -129,6 +129,56 @@ def is_on_curve(x: int, y: int) -> bool:
     return lhs == rhs
 
 
+def _der_len(n: int) -> bytes:
+    if n < 0x80:
+        return bytes([n])
+    enc = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(enc)]) + enc
+
+
+def _der_tlv(tag: int, content: bytes) -> bytes:
+    return bytes([tag]) + _der_len(len(content)) + content
+
+
+def _der_int(val: int) -> bytes:
+    if val == 0:
+        return _der_tlv(0x02, b"\x00")
+    raw = val.to_bytes((val.bit_length() + 7) // 8, "big")
+    if raw[0] & 0x80:
+        raw = b"\x00" + raw
+    return _der_tlv(0x02, raw)
+
+
+def _build_curve25519_ec_params_der() -> bytes:
+    """Explicit ASN.1 DER ECParameters for Weierstrass Curve25519 (BouncyCastle/Java Fidelius X509EncodedKeySpec)."""
+    # OID 1.2.840.10045.1.1 (prime-field)
+    oid_prime_field = _der_tlv(0x06, bytes([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x01, 0x01]))
+    field_id = _der_tlv(0x30, oid_prime_field + _der_int(P))
+    curve = _der_tlv(
+        0x30,
+        _der_tlv(0x04, A.to_bytes(COORD_LEN, "big")) + _der_tlv(0x04, B.to_bytes(COORD_LEN, "big")),
+    )
+    base_pt = _der_tlv(
+        0x04,
+        bytes([UNCOMPRESSED_POINT_PREFIX]) + GX.to_bytes(COORD_LEN, "big") + GY.to_bytes(COORD_LEN, "big"),
+    )
+    return _der_tlv(0x30, _der_int(1) + field_id + curve + base_pt + _der_int(N) + _der_int(COFACTOR))
+
+
+_OID_EC_PUBLIC_KEY = _der_tlv(0x06, bytes([0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01]))
+_CURVE25519_ALG_ID_DER = _der_tlv(0x30, _OID_EC_PUBLIC_KEY + _build_curve25519_ec_params_der())
+
+
+def encode_public_key_x509(x: int, y: int) -> str:
+    """Encode an affine point (x, y) as base64 X.509 SubjectPublicKeyInfo DER (Java Fidelius compatible)."""
+    if not is_on_curve(x, y):
+        raise InvalidPublicKeyError("Cannot encode point that is not on Curve25519.")
+    raw = bytes([UNCOMPRESSED_POINT_PREFIX]) + x.to_bytes(COORD_LEN, "big") + y.to_bytes(COORD_LEN, "big")
+    bit_string = _der_tlv(0x03, b"\x00" + raw)
+    spki = _der_tlv(0x30, _CURVE25519_ALG_ID_DER + bit_string)
+    return base64.b64encode(spki).decode("ascii")
+
+
 def encode_public_key(x: int, y: int) -> str:
     """Encode an affine point (x, y) as base64 of the 65-byte 0x04 || x || y point."""
     if not is_on_curve(x, y):

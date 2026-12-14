@@ -47,6 +47,7 @@ from app.services.fidelius_crypto import (
 )
 from app.services.fidelius_curve import (
     FideliusCryptoError,
+    encode_public_key_x509,
     generate_key_material,
     parse_nonce,
     parse_public_key,
@@ -277,6 +278,8 @@ class DataTransferService:
         """
         now_utc = datetime.now(timezone.utc)
         hip_keys = generate_key_material()
+        hip_x, hip_y = parse_public_key(hip_keys.public_key_b64)
+        hip_pub_x509_b64 = encode_public_key_x509(hip_x, hip_y)
         hiu_km = request.hiRequest.keyMaterial
 
         def _empty_push_payload() -> DataPushPayload:
@@ -291,7 +294,7 @@ class DataTransferService:
                     dhPublicKey=DHPublicKey(
                         expiry=now_utc + timedelta(hours=1),
                         parameters="Curve25519/32byte random key",
-                        keyValue=hip_keys.public_key_b64,
+                        keyValue=hip_pub_x509_b64,
                     ),
                     nonce=hip_keys.nonce_b64,
                 ),
@@ -423,7 +426,7 @@ class DataTransferService:
                 dhPublicKey=DHPublicKey(
                     expiry=now_utc + timedelta(hours=1),
                     parameters="Curve25519/32byte random key",
-                    keyValue=hip_keys.public_key_b64,
+                    keyValue=hip_pub_x509_b64,
                 ),
                 nonce=hip_keys.nonce_b64,
             ),
@@ -524,7 +527,7 @@ class DataTransferService:
             for item in status_items:
                 if item.hiStatus == "OK":
                     item.hiStatus = "ERRORED"
-                    item.description = f"HIU data push failed (HTTP {push_res.get('status_code', 503)})"
+                    item.description = f"HIU data push failed HTTP {push_res.get('status_code', 503)}"
 
         session_status = "TRANSFERRED" if (push_ok and any(i.hiStatus == "OK" for i in status_items)) else "FAILED"
         if push_ok and not status_items:
@@ -536,7 +539,12 @@ class DataTransferService:
             status_items=status_items,
             session_status=session_status,
         )
-        notify_res = await abdm_client.post_hi_notify(notify_payload.model_dump(mode="json", exclude_none=True))
+        notify_body = notify_payload.model_dump(mode="json", exclude_none=True)
+        done_at_utc = datetime.now(timezone.utc) - timedelta(seconds=1)
+        notify_body["notification"]["doneAt"] = (
+            done_at_utc.strftime("%Y-%m-%dT%H:%M:%S") + f".{done_at_utc.microsecond // 1000:03d}Z"
+        )
+        notify_res = await abdm_client.post_hi_notify(notify_body)
         notify_sc = int(notify_res.get("status_code", 503)) if isinstance(notify_res, dict) else 503
         notify_ok = (200 <= notify_sc < 300) and (not isinstance(notify_res, dict) or "error" not in notify_res)
 
