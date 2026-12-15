@@ -29,7 +29,7 @@ ruff check .
 mypy app
 pytest -q                                        # 446 passed, 1 skipped
 python scripts/fidelius_selfcheck.py             # 25/25 oracle checks + AES-GCM
-python scripts/validate_fhir_bundle.py docs/samples/day17-diagnostic-report-bundle.json
+python scripts/validate_fhir_bundle.py docs/samples/diagnostic-report-bundle.json
 python scripts/sandbox_e2e_check.py              # Full M2 E2E harness
 ```
 

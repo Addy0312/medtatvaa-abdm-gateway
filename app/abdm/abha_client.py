@@ -1,4 +1,4 @@
-"""ABHA M1 v3 client with RSA-OAEP encryption, TTL cert caching, pooled HTTP client, and 401 refresh (Day 31)."""
+"""ABHA M1 v3 client with RSA-OAEP encryption, TTL cert caching, pooled HTTP client, and 401 refresh."""
 
 from __future__ import annotations
 

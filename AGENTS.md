@@ -29,7 +29,7 @@ Standing rules from Aditya (the repo owner) for any AI agent that touches this c
 
 ## 5. Technical facts that are easy to get wrong
 
-- ABDM/Fidelius encryption uses Weierstrass Curve25519 (65-byte uncompressed public key `0x04 || x || y`), not RFC 7748 X25519. The ECDH core landed on Day 19; HKDF/AES-GCM is Day 20 work.
-- Idempotency is a design pillar: header `x-idempotency-key` on the internal API, REQUEST-ID on ABDM callbacks. Day 15 decision: identical replays are accepted; a changed body under the same key returns 409.
+- ABDM/Fidelius encryption uses Weierstrass Curve25519 (X.509 DER SPKI public keys for Java Fidelius / 65-byte uncompressed `0x04 || x || y`), not RFC 7748 X25519, paired with HKDF-SHA256 + AES-256-GCM.
+- Idempotency is a design pillar: header `x-idempotency-key` on the internal API, REQUEST-ID on ABDM callbacks. Identical replays are accepted; a changed body under the same key returns 409.
 - `ABDM_BASE_URL` must not include the `/gateway` suffix; config strips it.
 - Known open issues (full list in [docs/HANDOVER.md](docs/HANDOVER.md) section 8) include: no inbound ABDM JWT or consent-signature verification, ABHA M1 still a mock, OTP SMS stub, imaging media gap, no Postgres verification, no live sandbox run beyond the session call. Treat these as tracked open work, not as dead code to remove.

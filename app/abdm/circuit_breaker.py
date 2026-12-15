@@ -1,4 +1,4 @@
-"""Async-safe Circuit Breaker for outbound ABDM Gateway calls (Day 30)."""
+"""Async-safe Circuit Breaker for outbound ABDM Gateway calls."""
 
 from __future__ import annotations
 

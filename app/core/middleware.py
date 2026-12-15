@@ -1,4 +1,4 @@
-"""Security headers and streaming request body size limit ASGI middleware (Day 32)."""
+"""Security headers and streaming request body size limit ASGI middleware."""
 
 from __future__ import annotations
 

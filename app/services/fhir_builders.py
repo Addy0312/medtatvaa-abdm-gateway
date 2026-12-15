@@ -91,7 +91,7 @@ _FORBIDDEN_URI_RAW_CHARS = set('<>"{}|^`\\')
 @dataclass(frozen=True)
 class FhirBuilderConfig:
     """
-    Explicit caller-supplied namespace and coding configuration for Day 16 FHIR base builders.
+    Explicit caller-supplied namespace and coding configuration for FHIR base builders.
     No namespaces or clinical facts are guessed or fabricated.
     """
 

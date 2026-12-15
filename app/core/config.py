@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     FHIR_FACILITY_ID_SYSTEM: str = "https://facility.abdm.gov.in"
     FHIR_PRACTITIONER_ID_SYSTEM: str = "https://hpr.abdm.gov.in"
 
-    # Security (Days 25 & 32)
+    # Security
     INTERNAL_API_KEY: Optional[str] = None
     ABDM_VERIFY_WEBHOOK_JWT: bool = False
     ABDM_JWT_PUBLIC_KEY_PEM: Optional[str] = None
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     CORS_ALLOWED_ORIGINS: str = ""
     MAX_REQUEST_BODY_BYTES: int = 15 * 1024 * 1024  # 15 MiB
 
-    # Outbound Retry & Circuit Breaker (Days 26 & 30)
+    # Outbound Retry & Circuit Breaker
     HI_PUSH_PAGE_SIZE: int = 5
     ABDM_RETRY_MAX_ATTEMPTS: int = 3
     ABDM_RETRY_BASE_DELAY_SECONDS: float = 0.25
@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     ABDM_CIRCUIT_BREAKER_FAILURE_THRESHOLD: int = 5
     ABDM_CIRCUIT_BREAKER_RECOVERY_SECONDS: float = 30.0
 
-    # ABHA M1 v3 (Day 31)
+    # ABHA M1 v3
     ABHA_BASE_URL: str = "https://abhasbx.abdm.gov.in"
     ABHA_USE_LIVE_SANDBOX: bool = False
     ABHA_CERT_CACHE_TTL_SECONDS: int = 3600

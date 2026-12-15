@@ -1,4 +1,4 @@
-"""ABDM v3 Health Information Request, FHIR Assembly, Fidelius Encryption, Data Push & Notify (Days 21-23)."""
+"""ABDM v3 Health Information Request, FHIR Assembly, Fidelius Encryption, Data Push & Notify."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ class DataTransferService:
         request: HealthInformationRequest,
     ) -> tuple[HealthInformationOnRequestPayload, Optional[ConsentArtefactRecord], Optional[HealthInformationRequestRecord]]:
         """
-        Day 21: Validates consent, dateRange, and HIU keyMaterial, persists HealthInformationRequestRecord,
+        Validates consent, dateRange, and HIU keyMaterial, persists HealthInformationRequestRecord,
         and builds the outbound HealthInformationOnRequestPayload.
         """
         now_utc = datetime.now(timezone.utc)
@@ -272,7 +272,7 @@ class DataTransferService:
         pdf_bytes_override: Optional[bytes] = None,
     ) -> tuple[DataPushPayload, list[HIStatusResponseItem]]:
         """
-        Day 22: Fetches canonical reports matching consented care contexts & date range,
+        Fetches canonical reports matching consented care contexts & date range,
         assembles & strictly validates NRCeS FHIR R4 DocumentBundles, encrypts each entry
         with Fidelius HKDF-SHA256 + AES-256-GCM, and builds DataPushPayload.
         """
@@ -439,7 +439,7 @@ class DataTransferService:
         status_items: list[HIStatusResponseItem],
         session_status: str,
     ) -> HealthInformationNotifyPayload:
-        """Day 23: Builds outbound ABDM v3 Health Information transfer notification."""
+        """Builds outbound ABDM v3 Health Information transfer notification."""
         return HealthInformationNotifyPayload(
             notification=HINotificationBody(
                 consentId=request.hiRequest.consent.id,
@@ -461,7 +461,7 @@ class DataTransferService:
         request_id: UUID,
         request: HealthInformationRequest,
     ) -> dict[str, Any]:
-        """Executes the full Day 21 -> 22 -> 23 HIP data transfer pipeline."""
+        """Executes the full HIP data transfer pipeline (request, encrypt/push, notify)."""
         ack_payload, consent, hi_record = await cls.validate_and_ack_request(db, request_id, request)
         ack_res = await abdm_client.post_hi_on_request(ack_payload.model_dump(mode="json", exclude_none=True))
 

@@ -1,4 +1,4 @@
-"""Structured logging configuration with automatic PHI and secret redaction (Day 28)."""
+"""Structured logging configuration with automatic PHI and secret redaction."""
 
 from __future__ import annotations
 

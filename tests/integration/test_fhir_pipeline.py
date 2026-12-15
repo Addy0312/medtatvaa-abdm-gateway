@@ -89,7 +89,7 @@ def sample_payload() -> CanonicalDiagnosticReportPayload:
     )
 
 
-def test_assembled_day17_bundle_passes_validation_with_deferred_media_warning(
+def test_assembled_bundle_passes_validation_with_deferred_media_warning(
     sample_payload: CanonicalDiagnosticReportPayload,
     builder_config: FhirBuilderConfig,
     bundle_config: FhirBundleConfig,
@@ -109,7 +109,7 @@ def test_assembled_day17_bundle_passes_validation_with_deferred_media_warning(
 
 
 def test_sample_file_on_disk_validates_cleanly() -> None:
-    sample_path = Path("docs/samples/day17-diagnostic-report-bundle.json")
+    sample_path = Path("docs/samples/diagnostic-report-bundle.json")
     assert sample_path.exists(), f"Expected sample file at {sample_path}"
     raw_text = sample_path.read_text(encoding="utf-8")
     bundle = json.loads(raw_text)

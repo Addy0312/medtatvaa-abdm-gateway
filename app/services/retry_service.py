@@ -1,4 +1,4 @@
-"""Outbound retry with jittered exponential backoff and persistent Dead-Letter Queue (Day 26)."""
+"""Outbound retry with jittered exponential backoff and persistent Dead-Letter Queue."""
 
 from __future__ import annotations
 

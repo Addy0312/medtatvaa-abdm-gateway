@@ -42,7 +42,7 @@ Credentials: Medtatvaa `SBX_` sandbox credentials loaded from local `.env` (reda
 - `pytest -q`: **445 passed, 1 skipped** (`ruff check .` clean, `mypy app` clean).
 - `python scripts/sandbox_e2e_check.py`: `PASS: sandbox_e2e_check (consent=OK, fhir=VALID, fidelius_encrypt_decrypt=OK, notify=TRANSFERRED)`.
 - `python scripts/fidelius_selfcheck.py`: `PASS: fidelius_selfcheck (keygen=OK, handshake=OK, oracle_checks=25/25, aes_gcm=OK)`.
-- `python scripts/validate_fhir_bundle.py docs/samples/day17-diagnostic-report-bundle.json`: `valid=True blocking_errors=0 warnings=1 (DIAGNOSTIC_REPORT_MEDIA_MISSING)`.
+- `python scripts/validate_fhir_bundle.py docs/samples/diagnostic-report-bundle.json`: `valid=True blocking_errors=0 warnings=1 (DIAGNOSTIC_REPORT_MEDIA_MISSING)`.
 
 ## 3. Still Pending Live Execution
 

@@ -1,4 +1,4 @@
-"""Sandbox readiness & local in-process E2E synthetic verification harness (Days 33-34)."""
+"""Sandbox readiness & local in-process E2E synthetic verification harness."""
 
 from __future__ import annotations
 

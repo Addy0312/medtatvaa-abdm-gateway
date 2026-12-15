@@ -1,4 +1,4 @@
-# scripts/generate_day17_bundle_sample.py
+# scripts/generate_fhir_bundle_sample.py
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -92,7 +92,7 @@ def main() -> None:
         bundle_timestamp=bundle_timestamp,
     )
 
-    out_path = REPO_ROOT / "docs" / "samples" / "day17-diagnostic-report-bundle.json"
+    out_path = REPO_ROOT / "docs" / "samples" / "diagnostic-report-bundle.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 

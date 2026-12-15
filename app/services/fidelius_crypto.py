@@ -1,7 +1,7 @@
-"""ABDM Fidelius-compatible HKDF-SHA256 + AES-256-GCM encryption/decryption (Day 20).
+"""ABDM Fidelius-compatible HKDF-SHA256 + AES-256-GCM encryption/decryption.
 
 Implements the NHA ABDM / Project Eka Fidelius symmetric derivation and AEAD layer
-on top of Day 19's Weierstrass Curve25519 ECDH shared secret:
+on top of the Weierstrass Curve25519 ECDH shared secret:
   1. shared_secret = ECDH(my_private_key, peer_public_key)  [32 bytes, big-endian x-coord]
   2. xor_nonce     = sender_nonce XOR receiver_nonce        [32 bytes]
   3. salt          = xor_nonce[0:20]                        [20 bytes]

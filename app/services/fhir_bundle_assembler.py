@@ -72,19 +72,19 @@ _DIAGNOSTIC_REPORT_STATUS_MAP: dict[str, str] = {
 
 
 class FhirAssemblyError(ValueError):
-    """Raised when Day 17 FHIR R4 Bundle/Composition/DiagnosticReport assembly inputs are invalid."""
+    """Raised when FHIR R4 Bundle/Composition/DiagnosticReport assembly inputs are invalid."""
 
 
 @dataclass(frozen=True)
 class FhirBundleConfig:
     """
-    Explicit caller-supplied identifier systems and PDF size safeguard for Day 17 bundle assembly.
+    Explicit caller-supplied identifier systems and PDF size safeguard for bundle assembly.
     `max_pdf_bytes` (default 10 MiB = 10,485,760 bytes) is an arbitrary operational safeguard,
     not an NRCeS or ABDM specification limit.
 
     Known profile gap (not fabricated here): NRCeS `DiagnosticReportImaging|6.5.0` specifies
     `media` (`1..*` image Media resources), which is absent from `CanonicalDiagnosticReportPayload`.
-    No synthetic or placeholder `media` entries are generated; downstream Day 18 strict validation
+    No synthetic or placeholder `media` entries are generated; downstream strict validation
     will surface this gap.
     """
 
@@ -481,7 +481,7 @@ def build_diagnostic_report_bundle(
 ) -> dict[str, Any]:
     """
     Assemble a deterministic FHIR R4 Document Bundle conforming to NRCeS DocumentBundle|6.5.0.
-    Does not mutate inputs or Day 16 resource builders; returns an independent JSON-serializable dict.
+    Does not mutate inputs or resource builders; returns an independent JSON-serializable dict.
     """
     _, _, _, _, ts = _validate_inputs_for_assembly(
         payload=payload,

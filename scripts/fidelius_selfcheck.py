@@ -87,7 +87,7 @@ def main() -> int:
             w_x = int.from_bytes(derive_shared_secret(a_priv_b64, b_pub_b64), "big")
             _check(w_x == (u_shared + MONTGOMERY_A * inv3) % P, "Birational ECDH secret mismatch")
 
-        # 4. Day 20 HKDF + AES-256-GCM encrypt/decrypt + tamper rejection check
+        # 4. HKDF + AES-256-GCM encrypt/decrypt + tamper rejection check
         sample_json = '{"resourceType":"Bundle","type":"document","id":"selfcheck"}'
         enc = encrypt_for_receiver(sample_json, hiu.public_key_b64, hiu.nonce_b64)
         dec = decrypt_data(

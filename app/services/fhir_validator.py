@@ -1,7 +1,7 @@
 """Strict structural and NRCeS ABDM FHIR R4 (IG 6.5.0) validator for DocumentBundles.
 
 Scope and limits:
-- Structural and profile validator written for Medtatvaa ABDM gateway Day 18.
+- Structural and profile validator written for the Medtatvaa ABDM gateway.
 - NOT a replacement for the official HL7 FHIR validator and does NOT perform
   terminology server lookups or verify that SNOMED CT / LOINC codes exist in
   external code systems.

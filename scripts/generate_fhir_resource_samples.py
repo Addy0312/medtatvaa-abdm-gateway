@@ -1,4 +1,4 @@
-# scripts/generate_day16_fhir_samples.py
+# scripts/generate_fhir_resource_samples.py
 import json
 import sys
 from datetime import datetime, timedelta, timezone
