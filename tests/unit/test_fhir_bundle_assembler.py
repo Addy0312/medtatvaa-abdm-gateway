@@ -342,7 +342,7 @@ def test_determinism_immutability_and_json_serializable(
     ts = datetime(2026, 11, 20, 10, 20, 0, tzinfo=timezone.utc)
     payload_snapshot = copy.deepcopy(sample_payload.model_dump())
 
-    # Wrap Day 16 resource builders to detect any mutation of returned dicts
+    # Wrap resource builders to detect any mutation of returned dicts
     built_snapshots: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for fn_name in (
         "build_patient_resource",

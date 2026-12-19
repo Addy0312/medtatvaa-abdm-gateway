@@ -1,4 +1,4 @@
-"""Unit and edge-case tests for Day 20 Fidelius HKDF-SHA256 + AES-256-GCM encryption."""
+"""Unit and edge-case tests for Fidelius HKDF-SHA256 + AES-256-GCM encryption."""
 
 from __future__ import annotations
 
