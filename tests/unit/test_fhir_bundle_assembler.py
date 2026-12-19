@@ -151,7 +151,7 @@ def test_bundle_structure_profiles_first_entry_and_full_urls(
     }
 
     entries = bundle["entry"]
-    assert len(entries) == 7
+    assert len(entries) == 8
     assert entries[0]["resource"]["resourceType"] == "Composition"
     assert [e["resource"]["resourceType"] for e in entries] == [
         "Composition",
@@ -161,7 +161,17 @@ def test_bundle_structure_profiles_first_entry_and_full_urls(
         "DiagnosticReport",
         "Observation",
         "Observation",
+        "ImagingStudy",
     ]
+    imaging_study = entries[7]["resource"]
+    assert imaging_study["identifier"] == [
+        {
+            "system": "urn:dicom:uid",
+            "value": f"urn:oid:{sample_payload.study.study_instance_uid}",
+        }
+    ]
+    diagnostic_report = entries[4]["resource"]
+    assert diagnostic_report["imagingStudy"] == [{"reference": entries[7]["fullUrl"]}]
 
     full_urls = [e["fullUrl"] for e in entries]
     assert len(set(full_urls)) == len(full_urls)

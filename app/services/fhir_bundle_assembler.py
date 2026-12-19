@@ -41,6 +41,11 @@ DIAGNOSTIC_REPORT_RECORD_PROFILE = (
 DIAGNOSTIC_REPORT_IMAGING_PROFILE = (
     f"https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|{NRCE_IG_VERSION}"
 )
+IMAGING_STUDY_PROFILE = (
+    f"https://nrces.in/ndhm/fhir/r4/StructureDefinition/ImagingStudy|{NRCE_IG_VERSION}"
+)
+DICOM_UID_SYSTEM = "urn:dicom:uid"
+DICOM_MODALITY_SYSTEM = "http://dicom.nema.org/resources/ontology/DCM"
 
 LOINC_SYSTEM = "http://loinc.org"
 DIAGNOSTIC_REPORT_LOINC_CODE = "18748-4"
@@ -229,6 +234,93 @@ def build_bundle_fhir_id(
     return str(uuid5(id_namespace, encoded))
 
 
+def build_imaging_study_fhir_id(
+    facility_identifier_system: str,
+    facility_id: str,
+    patient_identifier_system: str,
+    local_patient_id: str,
+    local_study_id: str,
+    study_instance_uid: str,
+    id_namespace: UUID = DEFAULT_FHIR_ID_NAMESPACE,
+) -> str:
+    fac_sys = _require_valid_uri(facility_identifier_system, "facility_identifier_system")
+    fac = _require_non_blank_exact(facility_id, "facility_id")
+    pat_sys = _require_valid_uri(patient_identifier_system, "patient_identifier_system")
+    pat = _require_non_blank_exact(local_patient_id, "local_patient_id")
+    study = _require_non_blank_exact(local_study_id, "local_study_id")
+    uid = _require_non_blank_exact(study_instance_uid, "study_instance_uid")
+    encoded = _encode_identity_parts("ImagingStudy", fac_sys, fac, pat_sys, pat, study, uid)
+    return str(uuid5(id_namespace, encoded))
+
+
+def build_imaging_study_resource(
+    payload: CanonicalDiagnosticReportPayload,
+    builder_config: FhirBuilderConfig,
+) -> dict[str, Any]:
+    """
+    Build a FHIR R4 ImagingStudy (NRCeS ImagingStudy|6.5.0) preserving the DICOM StudyInstanceUID.
+    """
+    try:
+        _validate_config(builder_config)
+        _validate_payload(payload)
+    except ValueError as exc:
+        raise FhirAssemblyError(str(exc)) from exc
+
+    facility_id = payload.facility.facility_id
+    local_patient_id = payload.patient.local_patient_id
+    local_study_id = payload.study.local_study_id
+    study_uid = payload.study.study_instance_uid.strip()
+    dicom_uid_value = study_uid if study_uid.startswith("urn:oid:") else f"urn:oid:{study_uid}"
+    normalized_modality = payload.study.modality.strip().upper()
+    effective_dt = _require_tz_aware_datetime(payload.study.study_date_time, "study.study_date_time")
+
+    imaging_study_id = build_imaging_study_fhir_id(
+        facility_identifier_system=builder_config.facility_identifier_system,
+        facility_id=facility_id,
+        patient_identifier_system=builder_config.patient_identifier_system,
+        local_patient_id=local_patient_id,
+        local_study_id=local_study_id,
+        study_instance_uid=payload.study.study_instance_uid,
+        id_namespace=builder_config.id_namespace,
+    )
+    patient_id = build_patient_fhir_id(
+        facility_identifier_system=builder_config.facility_identifier_system,
+        facility_id=facility_id,
+        patient_identifier_system=builder_config.patient_identifier_system,
+        local_patient_id=local_patient_id,
+        id_namespace=builder_config.id_namespace,
+    )
+    practitioner_id = build_practitioner_fhir_id(
+        practitioner_identifier_system=builder_config.practitioner_identifier_system,
+        registration_number=payload.reporting_practitioner.registration_number,
+        id_namespace=builder_config.id_namespace,
+    )
+
+    return {
+        "resourceType": "ImagingStudy",
+        "id": imaging_study_id,
+        "meta": {"profile": [IMAGING_STUDY_PROFILE]},
+        "text": _xhtml_narrative(f"{payload.study.description} (StudyInstanceUID: {study_uid})"),
+        "identifier": [
+            {
+                "system": DICOM_UID_SYSTEM,
+                "value": dicom_uid_value,
+            }
+        ],
+        "status": "available",
+        "modality": [
+            {
+                "system": DICOM_MODALITY_SYSTEM,
+                "code": normalized_modality,
+            }
+        ],
+        "subject": {"reference": f"Patient/{patient_id}"},
+        "started": effective_dt.isoformat(),
+        "interpreter": [{"reference": f"Practitioner/{practitioner_id}"}],
+        "description": payload.study.description,
+    }
+
+
 def build_diagnostic_report_resource(
     payload: CanonicalDiagnosticReportPayload,
     builder_config: FhirBuilderConfig,
@@ -302,6 +394,15 @@ def build_diagnostic_report_resource(
         kind="impression",
         id_namespace=builder_config.id_namespace,
     )
+    imaging_study_id = build_imaging_study_fhir_id(
+        facility_identifier_system=builder_config.facility_identifier_system,
+        facility_id=facility_id,
+        patient_identifier_system=builder_config.patient_identifier_system,
+        local_patient_id=local_patient_id,
+        local_study_id=local_study_id,
+        study_instance_uid=payload.study.study_instance_uid,
+        id_namespace=builder_config.id_namespace,
+    )
 
     effective_dt = _require_tz_aware_datetime(payload.study.study_date_time, "study.study_date_time")
     issued_dt = _require_tz_aware_datetime(payload.report.finalized_at, "report.finalized_at")
@@ -347,6 +448,9 @@ def build_diagnostic_report_resource(
         "result": [
             {"reference": f"Observation/{findings_obs_id}"},
             {"reference": f"Observation/{impression_obs_id}"},
+        ],
+        "imagingStudy": [
+            {"reference": f"ImagingStudy/{imaging_study_id}"},
         ],
         "conclusion": impression_exact,
         "presentedForm": [
@@ -496,6 +600,7 @@ def build_diagnostic_report_bundle(
     organization_res = build_organization_resource(payload, builder_config)
     findings_obs_res = build_findings_observation(payload, builder_config)
     impression_obs_res = build_impression_observation(payload, builder_config)
+    imaging_study_res = build_imaging_study_resource(payload, builder_config)
     diagnostic_report_res = build_diagnostic_report_resource(
         payload=payload,
         builder_config=builder_config,
@@ -516,6 +621,7 @@ def build_diagnostic_report_bundle(
         diagnostic_report_res,
         findings_obs_res,
         impression_obs_res,
+        imaging_study_res,
     ]
 
     ref_to_urn: dict[str, str] = {}

@@ -1,0 +1,4 @@
+# Development & verification tools (not required in production container)
+-r requirements.txt
+ruff>=0.8.0
+mypy>=1.13.0

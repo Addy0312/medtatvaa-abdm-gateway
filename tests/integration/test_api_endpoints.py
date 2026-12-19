@@ -127,7 +127,10 @@ async def test_transaction_not_found_error(async_client: AsyncClient):
     response = await async_client.get(f"/api/v1/transactions/{fake_id}")
     assert response.status_code == 404
     data = response.json()
-    assert data["detail"]["error_code"] == "TRANSACTION_NOT_FOUND"
+    assert "detail" not in data
+    assert data["error_code"] == "TRANSACTION_NOT_FOUND"
+    assert data["status"] == "FAILED_FINAL"
+    assert data["transaction_id"] == fake_id
 
 @pytest.mark.asyncio
 async def test_malformed_report_validation_error(async_client: AsyncClient):

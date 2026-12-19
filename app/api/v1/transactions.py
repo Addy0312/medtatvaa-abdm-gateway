@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
+from app.core.exceptions import TransactionNotFoundException
 from app.schemas.transaction import TransactionStatusResponse
 from app.services.transaction_service import TransactionService
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
+
 
 @router.get("/{transaction_id}", response_model=TransactionStatusResponse)
 async def get_transaction_status(
@@ -16,14 +18,9 @@ async def get_transaction_status(
     """
     tx = await TransactionService.get_by_id(db=db, transaction_id=transaction_id)
     if not tx:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "transaction_id": transaction_id,
-                "status": "FAILED_FINAL",
-                "error_code": "TRANSACTION_NOT_FOUND",
-                "message": f"Transaction '{transaction_id}' was not found."
-            }
+        raise TransactionNotFoundException(
+            message=f"Transaction '{transaction_id}' was not found.",
+            transaction_id=transaction_id,
         )
 
     return TransactionStatusResponse(

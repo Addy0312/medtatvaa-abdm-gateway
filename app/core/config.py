@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     ABDM_JWT_JWKS_URL: Optional[str] = None
     ABDM_JWT_JWKS_TTL_SECONDS: int = 300
     ABDM_JWT_SECRET: Optional[str] = None
-    ABDM_JWT_ALLOWED_ALGORITHMS: Optional[str] = None
+    ABDM_JWT_ALLOWED_ALGORITHMS: Optional[str] = "RS256,RS512"
     ABDM_JWT_ISSUER: Optional[str] = None
     ABDM_JWT_AUDIENCE: Optional[str] = None
     ABDM_VERIFY_CONSENT_SIGNATURE: bool = False
@@ -107,6 +107,10 @@ class Settings(BaseSettings):
             errors.append("ABDM_VERIFY_WEBHOOK_JWT must be True when ENV is not local/test.")
         elif not any([self.ABDM_JWT_PUBLIC_KEY_PEM, self.ABDM_JWT_JWKS_URL, self.ABDM_JWT_SECRET]):
             errors.append("JWT verification key material (PEM, JWKS URL, or secret) must be configured.")
+        if not self.ABDM_VERIFY_CONSENT_SIGNATURE:
+            errors.append("ABDM_VERIFY_CONSENT_SIGNATURE must be True when ENV is not local/test.")
+        elif not (self.ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM and self.ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM.strip()):
+            errors.append("ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM must be set when ABDM_VERIFY_CONSENT_SIGNATURE is True.")
         if self.OTP_HMAC_SECRET == "local-dev-otp-hmac-secret":
             errors.append("OTP_HMAC_SECRET must be overridden in non-local/non-test environments.")
         if errors:

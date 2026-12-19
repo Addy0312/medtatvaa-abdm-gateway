@@ -54,8 +54,20 @@ Reference implementation: [app/services/fhir_builders.py](../app/services/fhir_b
 | Findings + Impression Observations | `DiagnosticReport.result[0..1]` | Ordered `[LOINC 59776-5, LOINC 19005-8]` |
 | `report.impression` | `DiagnosticReport.conclusion` | Clinical impression summary |
 | Attached/synthesized PDF | `DiagnosticReport.presentedForm[0]` | `contentType: application/pdf`, base64 `%PDF-`, byte `size` |
+| ImagingStudy entry | `DiagnosticReport.imagingStudy[0].reference` | `urn:uuid:<imaging_study_id>` |
 | *(Deferred)* | `DiagnosticReport.media` | Validator emits non-blocking warning until clinic confirms image attachments |
 
 ## Entries 5 & 6 — Observations (`Observation|6.5.0`)
 - **Findings (`LOINC 59776-5`)**: `valueString = report.findings`, `effectiveDateTime = study.study_date_time`.
 - **Impression (`LOINC 19005-8`)**: `valueString = report.impression`, `effectiveDateTime = report.finalized_at`.
+
+## Entry 7 — ImagingStudy (`ImagingStudy|6.5.0`)
+| Canonical Source | FHIR Path | Notes |
+|---|---|---|
+| `study.study_instance_uid` | `ImagingStudy.identifier[0]` | `system: "urn:dicom:uid"`, `value: "urn:oid:<StudyInstanceUID>"` |
+| Constant `"available"` | `ImagingStudy.status` | Required NRCeS/FHIR R4 status |
+| `study.modality` | `ImagingStudy.modality[0]` | `system: "http://dicom.nema.org/resources/ontology/DCM"`, DICOM modality code |
+| Patient entry | `ImagingStudy.subject.reference` | `urn:uuid:<patient_id>` |
+| `study.study_date_time` | `ImagingStudy.started` | Timezone-aware ISO-8601 |
+| Practitioner entry | `ImagingStudy.interpreter[0].reference` | `urn:uuid:<practitioner_id>` |
+| `study.description` | `ImagingStudy.description` | Study description text |

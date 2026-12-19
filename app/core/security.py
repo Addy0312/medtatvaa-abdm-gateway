@@ -146,14 +146,16 @@ def _resolve_allowed_algorithms(
 ) -> set[str]:
     if allowed_algorithms is not None:
         return {a.strip().upper() for a in allowed_algorithms if a.strip()}
+    # Prevent algorithm confusion: when an RSA key is configured, never implicitly allow HS256.
+    if has_hs256_secret and not has_rsa_key and settings.is_local_or_test():
+        return {"HS256"}
     if settings.ABDM_JWT_ALLOWED_ALGORITHMS:
         return {a.strip().upper() for a in settings.ABDM_JWT_ALLOWED_ALGORITHMS.split(",") if a.strip()}
-    # Prevent algorithm confusion: when an RSA key is configured, default strictly to RS256.
     if has_rsa_key:
-        return {"RS256"}
+        return {"RS256", "RS512"}
     if has_hs256_secret:
         return {"HS256"}
-    return {"RS256"}
+    return {"RS256", "RS512"}
 
 
 def verify_jwt_token(
@@ -168,7 +170,7 @@ def verify_jwt_token(
     leeway_seconds: int = 30,
 ) -> dict[str, Any]:
     """
-    Verifies a compact JWS JWT (RS256 or HS256) and returns its decoded claims.
+    Verifies a compact JWS JWT (RS256, RS512, or HS256) and returns its decoded claims.
     Raises CallbackValidationFailedException on any validation failure.
     """
     parts = token.strip().split(".")
@@ -195,16 +197,17 @@ def verify_jwt_token(
 
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
 
-    if alg == "RS256":
+    if alg in {"RS256", "RS512"}:
         if rsa_public_key is None and not public_key_pem:
-            raise CallbackValidationFailedException("RS256 JWT received but ABDM_JWT_PUBLIC_KEY_PEM is not configured.")
+            raise CallbackValidationFailedException(f"{alg} JWT received but ABDM_JWT_PUBLIC_KEY_PEM is not configured.")
+        hash_alg = hashes.SHA256() if alg == "RS256" else hashes.SHA512()
         try:
             pub_key = rsa_public_key or _load_rsa_public_key(public_key_pem or "")
-            pub_key.verify(signature, signing_input, padding.PKCS1v15(), hashes.SHA256())
+            pub_key.verify(signature, signing_input, padding.PKCS1v15(), hash_alg)
         except CallbackValidationFailedException:
             raise
         except (InvalidSignature, ValueError, TypeError) as exc:
-            raise CallbackValidationFailedException("JWT RS256 signature verification failed.") from exc
+            raise CallbackValidationFailedException(f"JWT {alg} signature verification failed.") from exc
     elif alg == "HS256":
         if not hs256_secret:
             raise CallbackValidationFailedException("HS256 JWT received but ABDM_JWT_SECRET is not configured.")

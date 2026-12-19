@@ -1,0 +1,243 @@
+{
+  "resourceType": "OperationOutcome",
+  "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"res-header-id\"><b>OperationOutcome </b></p><table class=\"grid\"><tr><td><b>Severity</b></td><td><b>Location</b></td><td><b>Code</b></td><td><b>Details</b></td><td><b>Diagnostics</b></td><td><b>Source</b></td></tr><tr><td>Error</td><td>Bundle.entry[0].resource/*Composition/9e46b3be-ce8d-54f9-94a7-37ac9a81d076*/.section[0].entry[0]</td><td>Structural Issue</td><td>Unable to find a profile match for urn:uuid:80e7216b-b94a-5722-a458-b38350b004bf among choices: https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging, https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportLab</td><td/><td>InstanceValidator</td></tr><tr><td>Information</td><td>Bundle.entry[0].resource/*Composition/9e46b3be-ce8d-54f9-94a7-37ac9a81d076*/.section[0].entry[0]</td><td>Structural Issue</td><td>Details for urn:uuid:80e7216b-b94a-5722-a458-b38350b004bf matching against profile https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportLab|6.5.0</td><td/><td>InstanceValidator</td></tr><tr><td>Information</td><td>Bundle.entry[0].resource/*Composition/9e46b3be-ce8d-54f9-94a7-37ac9a81d076*/.section[0].entry[0]</td><td>Structural Issue</td><td>Details for urn:uuid:80e7216b-b94a-5722-a458-b38350b004bf matching against profile https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0</td><td/><td>InstanceValidator</td></tr><tr><td>Information</td><td>Bundle.entry[1].resource/*Patient/64b4b844-06da-5ea5-9e99-6a0018447931*/.identifier[1].type</td><td>Business Rule Violation</td><td>Reference to draft CodeSystem https://nrces.in/ndhm/fhir/r4/CodeSystem/ndhm-identifier-type-code|6.5.0 from active ValueSet http://hl7.org/fhir/ValueSet/identifier-type|4.0.1</td><td/><td>TerminologyEngine</td></tr><tr><td>Information</td><td>Bundle.entry[4].resource/*DiagnosticReport/80e7216b-b94a-5722-a458-b38350b004bf*/.presentedForm[0].contentType</td><td>Invalid Code</td><td>The value provided ('application/pdf') could not be validated in the absence of a terminology server</td><td/><td>TerminologyEngine</td></tr><tr><td>Error</td><td>Bundle.entry[4].resource/*DiagnosticReport/80e7216b-b94a-5722-a458-b38350b004bf*/</td><td>Structural Issue</td><td>DiagnosticReport.media: minimum required = 1, but only found 0 (from https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0)</td><td/><td>InstanceValidator</td></tr><tr><td>Warning</td><td>Bundle.entry[7].resource/*ImagingStudy/8e5ed7da-12d8-54d2-9e18-750b0a664795*/.modality[0]</td><td>Invalid Code</td><td>ValueSet 'http://dicom.nema.org/medical/dicom/current/output/chtml/part16/sect_CID_29.html' not found</td><td/><td>InstanceValidator</td></tr></table></div>"
+  },
+  "extension": [
+    {
+      "url": "http://hl7.org/fhir/tools/StructureDefinition/validator-version",
+      "valueString": "FHIR Validation tool Version 7.0.10 (Git# a483447cc40f). Built 2026-12-09T05:29:31.693Z (9 days old)"
+    },
+    {
+      "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-file",
+      "valueString": "docs/samples/diagnostic-report-bundle.json"
+    }
+  ],
+  "issue": [
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 69
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 16
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "InstanceValidator"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "Reference_REF_CantMatchChoice"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0"
+        }
+      ],
+      "severity": "error",
+      "code": "structure",
+      "details": {
+        "text": "Unable to find a profile match for urn:uuid:80e7216b-b94a-5722-a458-b38350b004bf among choices: https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging, https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportLab"
+      },
+      "expression": [
+        "Bundle.entry[0].resource/*Composition/9e46b3be-ce8d-54f9-94a7-37ac9a81d076*/.section[0].entry[0]"
+      ]
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 69
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 16
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "InstanceValidator"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "Details_for__matching_against_Profile_"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0"
+        }
+      ],
+      "severity": "information",
+      "code": "structure",
+      "details": {
+        "text": "Details for urn:uuid:80e7216b-b94a-5722-a458-b38350b004bf matching against profile https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportLab|6.5.0"
+      },
+      "expression": [
+        "Bundle.entry[0].resource/*Composition/9e46b3be-ce8d-54f9-94a7-37ac9a81d076*/.section[0].entry[0]"
+      ]
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 69
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 16
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "InstanceValidator"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "Details_for__matching_against_Profile_"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0"
+        }
+      ],
+      "severity": "information",
+      "code": "structure",
+      "details": {
+        "text": "Details for urn:uuid:80e7216b-b94a-5722-a458-b38350b004bf matching against profile https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0"
+      },
+      "expression": [
+        "Bundle.entry[0].resource/*Composition/9e46b3be-ce8d-54f9-94a7-37ac9a81d076*/.section[0].entry[0]"
+      ]
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 107
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 14
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "TerminologyEngine"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "MSG_DRAFT_SRC_STATUS"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "http://hl7.org/fhir/StructureDefinition/Patient|4.0.1"
+        }
+      ],
+      "severity": "information",
+      "code": "business-rule",
+      "details": {
+        "text": "Reference to draft CodeSystem https://nrces.in/ndhm/fhir/r4/CodeSystem/ndhm-identifier-type-code|6.5.0 from active ValueSet http://hl7.org/fhir/ValueSet/identifier-type|4.0.1"
+      },
+      "expression": [
+        "Bundle.entry[1].resource/*Patient/64b4b844-06da-5ea5-9e99-6a0018447931*/.identifier[1].type"
+      ]
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 282
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 45
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "TerminologyEngine"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "Terminology_TX_NoValid_15"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "https://nrces.in/ndhm/fhir/r4/StructureDefinition/ImagingStudy|6.5.0"
+        }
+      ],
+      "severity": "information",
+      "code": "code-invalid",
+      "details": {
+        "text": "The value provided ('application/pdf') could not be validated in the absence of a terminology server"
+      },
+      "expression": [
+        "Bundle.entry[4].resource/*DiagnosticReport/80e7216b-b94a-5722-a458-b38350b004bf*/.presentedForm[0].contentType"
+      ]
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 211
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 8
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "InstanceValidator"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "Validation_VAL_Profile_Minimum"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0"
+        }
+      ],
+      "severity": "error",
+      "code": "structure",
+      "details": {
+        "text": "DiagnosticReport.media: minimum required = 1, but only found 0 (from https://nrces.in/ndhm/fhir/r4/StructureDefinition/DiagnosticReportImaging|6.5.0)"
+      },
+      "expression": [
+        "Bundle.entry[4].resource/*DiagnosticReport/80e7216b-b94a-5722-a458-b38350b004bf*/"
+      ]
+    },
+    {
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-line",
+          "valueInteger": 434
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-col",
+          "valueInteger": 12
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-source",
+          "valueString": "InstanceValidator"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id",
+          "valueCode": "Terminology_TX_ValueSet_NotFound"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/operationoutcome-issue-context",
+          "valueString": "http://hl7.org/fhir/StructureDefinition/ImagingStudy|4.0.1"
+        }
+      ],
+      "severity": "warning",
+      "code": "code-invalid",
+      "details": {
+        "text": "ValueSet 'http://dicom.nema.org/medical/dicom/current/output/chtml/part16/sect_CID_29.html' not found"
+      },
+      "expression": [
+        "Bundle.entry[7].resource/*ImagingStudy/8e5ed7da-12d8-54d2-9e18-750b0a664795*/.modality[0]"
+      ]
+    }
+  ]
+}

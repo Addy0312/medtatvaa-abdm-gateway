@@ -120,6 +120,52 @@ def test_production_security_fail_closed():
     with pytest.raises(RuntimeError, match="INTERNAL_API_KEY"):
         prod.validate_production_security()
 
+    # Consent signature verification must also be enabled with a public key in production
+    prod_no_consent = Settings(
+        ENV="production",
+        INTERNAL_API_KEY="strong-key",
+        ABDM_VERIFY_WEBHOOK_JWT=True,
+        ABDM_JWT_JWKS_URL="https://dev.abdm.gov.in/gateway/v0.5/certs",
+        ABDM_VERIFY_CONSENT_SIGNATURE=False,
+        OTP_HMAC_SECRET="prod-otp-secret",
+    )
+    with pytest.raises(RuntimeError, match="ABDM_VERIFY_CONSENT_SIGNATURE"):
+        prod_no_consent.validate_production_security()
+
+    prod_no_consent_key = Settings(
+        ENV="production",
+        INTERNAL_API_KEY="strong-key",
+        ABDM_VERIFY_WEBHOOK_JWT=True,
+        ABDM_JWT_JWKS_URL="https://dev.abdm.gov.in/gateway/v0.5/certs",
+        ABDM_VERIFY_CONSENT_SIGNATURE=True,
+        ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM=None,
+        OTP_HMAC_SECRET="prod-otp-secret",
+    )
+    with pytest.raises(RuntimeError, match="ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM"):
+        prod_no_consent_key.validate_production_security()
+
+
+def test_jwt_rs512_verification_supported():
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    def _b64url(obj: dict) -> str:
+        raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_pem = priv.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    header = _b64url({"alg": "RS512", "typ": "JWT"})
+    payload = _b64url({"sub": "abdm-gateway", "exp": int(time.time()) + 300})
+    signing_input = f"{header}.{payload}".encode("ascii")
+    sig = priv.sign(signing_input, padding.PKCS1v15(), hashes.SHA512())
+    token = f"{header}.{payload}.{base64.urlsafe_b64encode(sig).rstrip(b'=').decode('ascii')}"
+    claims = verify_jwt_token(token, public_key_pem=pub_pem)
+    assert claims["sub"] == "abdm-gateway"
+
 
 def test_circuit_breaker_single_probe_and_hiu_isolation():
     cb = CircuitBreaker(failure_threshold=1, recovery_seconds=0.01)

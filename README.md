@@ -2,7 +2,7 @@
 
 A standalone ABDM (Ayushman Bharat Digital Mission) gateway for Medtatvaa Healthkare Pvt. Ltd. It connects the clinic's ultrasound reporting software (MistiqRad and iMagic Neo) to ABDM as a Health Information Provider (HIP): patient discovery, care-context linking, consent handling, and encrypted FHIR R4 diagnostic report transfer.
 
-HIP side only. M1 (ABHA verification) is a working mock for now. M3 (HIU) is out of scope.
+HIP side only. M1 (ABHA Address Mobile OTP) and M2 (HIP linking, consent, encrypted FHIR R4 transfer) are live-verified against ABDM Sandbox. M3 (HIU) is out of scope.
 
 ## Status
 
@@ -25,7 +25,7 @@ git clone https://github.com/Addy0312/medtatvaa-abdm-gateway.git
 cd medtatvaa-abdm-gateway
 python -m venv venv
 .\venv\Scripts\Activate.ps1        # macOS/Linux: source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt    # or requirements-dev.txt for ruff/mypy
 copy .env.example .env             # macOS/Linux: cp .env.example .env
 python start.py                    # runs alembic upgrade head, then uvicorn on port 8000
 ```
@@ -44,7 +44,7 @@ All settings come from `.env`, which is gitignored and must never be committed. 
 pytest
 ```
 
-446 passed, 1 skipped (optional `abdm_ecdh` interop), `ruff check .` clean, `mypy app` clean. Consolidated feature-by-feature verification lives in [docs/VERIFICATION.md](docs/VERIFICATION.md) and live ABDM Sandbox proof lives in [docs/sandbox-evidence.md](docs/sandbox-evidence.md).
+447 passed, 1 skipped (optional `abdm_ecdh` interop), `ruff check .` clean, `mypy app` clean. Consolidated feature-by-feature verification lives in [docs/VERIFICATION.md](docs/VERIFICATION.md) and live ABDM Sandbox proof lives in [docs/sandbox-evidence.md](docs/sandbox-evidence.md).
 
 ## Project layout
 

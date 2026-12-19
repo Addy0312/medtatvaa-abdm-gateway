@@ -271,6 +271,11 @@
             "reference": "urn:uuid:a204764d-6855-58b3-98c7-d34b04f39c7a"
           }
         ],
+        "imagingStudy": [
+          {
+            "reference": "urn:uuid:8e5ed7da-12d8-54d2-9e18-750b0a664795"
+          }
+        ],
         "conclusion": "Synthetic test impression only. No focal abnormalities.",
         "presentedForm": [
           {
@@ -402,6 +407,45 @@
             }
           ]
         }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:8e5ed7da-12d8-54d2-9e18-750b0a664795",
+      "resource": {
+        "resourceType": "ImagingStudy",
+        "id": "8e5ed7da-12d8-54d2-9e18-750b0a664795",
+        "meta": {
+          "profile": [
+            "https://nrces.in/ndhm/fhir/r4/StructureDefinition/ImagingStudy|6.5.0"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Ultrasound Abdomen (StudyInstanceUID: 1.2.840.113619.2.55.3.12345)</p></div>"
+        },
+        "identifier": [
+          {
+            "system": "urn:dicom:uid",
+            "value": "urn:oid:1.2.840.113619.2.55.3.12345"
+          }
+        ],
+        "status": "available",
+        "modality": [
+          {
+            "system": "http://dicom.nema.org/resources/ontology/DCM",
+            "code": "US"
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:64b4b844-06da-5ea5-9e99-6a0018447931"
+        },
+        "started": "2026-10-31T10:00:00+05:30",
+        "interpreter": [
+          {
+            "reference": "urn:uuid:729dc07a-026e-50ee-919e-42c281f07923"
+          }
+        ],
+        "description": "Ultrasound Abdomen"
       }
     }
   ]

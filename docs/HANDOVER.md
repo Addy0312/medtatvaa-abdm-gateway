@@ -7,7 +7,7 @@ Last updated: 2026-12-15. Contains no secrets. The sandbox client ID and secret 
 A standalone ABDM gateway for Medtatvaa Healthkare Pvt. Ltd. It sits between the clinic software (MistiqRad, iMagic Neo) and ABDM. Role: **HIP only** (Health Information Provider).
 
 - **M1** (ABHA verification): live-tested against the ABHA v3 sandbox.
-- **M2** (discovery, linking, consent, FHIR R4 report, encrypted transfer): fully built and tested against a fake ABDM server and in-process; live run is waiting on one portal step (section 5).
+- **M2** (discovery, linking, consent, FHIR R4 report, encrypted transfer): fully built, tested in-process, and **live-verified** end-to-end against ABDM Sandbox (`dev.abdm.gov.in` + `phrsbx.abdm.gov.in`, `TRANSFERRED` with rendered PHR report screenshot in `docs/sandbox-evidence.md`).
 - **M3** (HIU, fetching records from other providers): out of scope per the brief.
 
 Stack: Python 3.12, FastAPI, Pydantic v2, async SQLAlchemy 2.0, Alembic, PostgreSQL 16 (verified in Docker) or SQLite for dev, httpx, cryptography, Docker Compose.
@@ -24,7 +24,7 @@ curl http://localhost:8000/api/v1/health
 
 Compose starts PostgreSQL 16 (host port 5433) and the gateway (port 8000, migrations run on start). For ABDM callbacks you need a public HTTPS URL (e.g. `ngrok http 8000`), then `python scripts/register_bridge_url.py https://<your-domain>`.
 
-Verification commands: `ruff check .`, `mypy app`, `pytest` (446 passed, 1 skipped at time of writing).
+Verification commands: `ruff check .`, `mypy app`, `pytest` (447 passed, 1 skipped at time of writing).
 
 ## 3. What is done and verified
 
@@ -33,7 +33,7 @@ Verification commands: `ruff check .`, `mypy app`, `pytest` (446 passed, 1 skipp
 | Internal API `/api/v1` (patients, care contexts, reports, transactions, ABHA, HIP link, DLQ, health) | Done, tested, on real Postgres 16 |
 | Idempotency (`x-idempotency-key`, REQUEST-ID, payload-hash 409) | Done |
 | ABDM v3 callbacks (discover, link init/confirm, HIP link, consent notify, HI request) | Done; paths checked against NHA's official M2 operation list |
-| FHIR R4 NRCeS DocumentBundle build + strict validator | Done (see gap on `media`, section 4) |
+| FHIR R4 NRCeS DocumentBundle build (`ImagingStudy` + `StudyInstanceUID`) + HL7/NRCeS 6.5.0 validator | Done (`docs/evidence/hl7-fhir-validation.md`; only approved `media` gap remains) |
 | Fidelius crypto (Curve25519, HKDF, AES-GCM) + paginated encrypted push | Done; self-check 25/25 |
 | Security (webhook JWT/JWKS, consent signature, API key, SSRF guard, PHI log redaction, fail-closed prod config) | Done in code; not yet exercised with live ABDM-signed tokens |
 | Retry, circuit breaker, dead-letter queue | Done |
@@ -57,16 +57,15 @@ Verification commands: `ruff check .`, `mypy app`, `pytest` (446 passed, 1 skipp
 
 ## 4. Not done / company-side items
 
-1. **Final live PHR refresh after `curve25519` fix:** Live ABDM PHR sent `consent/request/hip/notify` (`GRANTED`) and `hip/health-information/request` (`202 Accepted`) with lowercase `"curve25519"`; the case-sensitivity fix is deployed (`dcdfa04`) and ready for one final refresh click on `phrsbx.abdm.gov.in`.
-2. **SMS OTP delivery** for user-initiated linking is a stub (`app/services/otp_sender.py` raises outside local/test). Needs Medtatvaa's SMS provider and TRAI DLT template.
-3. **Real clinic PDFs / optional `DiagnosticReport.media`:** Per §3 of the checklist, v1 uses structured FHIR + generated PDF without full DICOM transfer; `DiagnosticReport.media` (`1..*`) stays deferred with a warning until Medtatvaa supplies real clinic PDFs/images.
-4. **Fidelius cross-check** against the official Java Fidelius CLI (internal oracle checks pass 25/25).
-5. **Live-only production checks:** real ABDM JWKS/`kid` rotation, consent artefact RSA signature verification, `link/init` patient shape, and `ABDM-1105` wrong-OTP code.
-6. **Process-local state:** token cache and circuit breaker live in memory, so run a single worker per container.
-7. **Repo ownership & push:** Push local commits, make the GitHub repo private, and transfer ownership to Medtatvaa. Source briefs (`*.docx`) and `.github/skills/` are gitignored.
-8. **Production path** (WASA / safe-to-host audit, production credentials, facility rollout, wiring MistiqRad/iMagic) is out of scope for the intern project (brief section 14).
+1. **SMS OTP delivery** for user-initiated linking is a stub (`app/services/otp_sender.py` raises outside local/test). Needs Medtatvaa's SMS provider and TRAI DLT template.
+2. **Real clinic PDFs / optional `DiagnosticReport.media`:** Per §3 of the checklist, v1 uses structured FHIR + generated PDF without full DICOM transfer; `DiagnosticReport.media` (`1..*`) stays deferred with a warning until Medtatvaa supplies real clinic PDFs/images.
+3. **Fidelius cross-check** against the official Java Fidelius CLI (internal oracle checks pass 25/25).
+4. **Live-only production checks:** real ABDM JWKS/`kid` rotation, consent artefact RSA signature verification, `link/init` patient shape, and `ABDM-1105` wrong-OTP code.
+5. **Process-local state:** token cache and circuit breaker live in memory, so run a single worker per container.
+6. **Repo ownership & push:** Push local commits, make the GitHub repo private, and transfer ownership to Medtatvaa. Source briefs (`*.docx`) and `.github/skills/` are gitignored.
+7. **Production path** (WASA / safe-to-host audit, production credentials, facility rollout, wiring MistiqRad/iMagic) is out of scope for the intern project (brief section 14).
 
-## 5. Exact steps to finish M2
+## 5. Reproducing Live M2 Sandbox Setup (Completed for `IN3310002483`)
 
 1. On the sandbox HFR portal (`hspsbx.abdm.gov.in`), finish registering a facility. A draft facility already exists (`Medtatvaa Demo Imaging`, ID ends in 83); its eSign step was failing with "incorrect OTP" and should be retried.
 2. Open that facility's **Software Linkage**, enter the Bridge ID shown on the ABDM sandbox portal (the `SBX_...` client ID), give a short HIP name, click Register HIP.

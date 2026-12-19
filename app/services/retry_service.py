@@ -196,8 +196,11 @@ class DeadLetterService:
 
         payload = json.loads(event.payload_json)
         extra_headers = json.loads(event.headers_json) if event.headers_json else {}
-        sig = inspect.signature(sender)
-        if len(sig.parameters) >= 6:
+        try:
+            param_count = len(inspect.signature(sender).parameters)
+        except (TypeError, ValueError):
+            param_count = 4
+        if param_count >= 6:
             result = await sender(
                 event.method,
                 event.endpoint,

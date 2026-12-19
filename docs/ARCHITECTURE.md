@@ -6,12 +6,20 @@ The Medtatvaa ABDM Gateway is a standalone **Health Information Provider (HIP)**
 - **Out of scope**: M3 (Health Information User / HIU).
 
 ## 2. Architectural Decision Record: Direct Integration vs. Official NHA Wrapper
-- **Decision**: **Direct ABDM v3 Integration** (Option B) in Python/FastAPI.
-- **Rationale**:
-  1. Eliminates JVM/Java sidecar operational overhead alongside clinic Python/Docker stacks.
-  2. Provides full deterministic control over Medtatvaa's canonical ultrasound schema, NRCeS 6.5.0 FHIR validation, idempotency (`x-idempotency-key` / `REQUEST-ID`), and audit/DLQ persistence.
-  3. Implements NHA Fidelius Weierstrass Curve25519 (`0x04 || x || y`) + HKDF-SHA256 + AES-256-GCM natively in Python (`app/services/fidelius_curve.py`, `app/services/fidelius_crypto.py`).
-- **Action before production certification**: Obtain formal written sign-off from Medtatvaa engineering on Option B.
+- **Decision**: **Direct ABDM v3 Integration (Option B)** in Python/FastAPI (approved per `Intern_Next_Steps_Checklist.docx` §3).
+
+### Side-by-Side Comparison
+
+| Evaluation Dimension | Option A: Official NHA HIP/HIU Wrapper | Option B: Direct ABDM v3 Gateway (Chosen) |
+|---|---|---|
+| **1. Runtime & Deployment Footprint** | Requires JVM (Java 17+ / Spring Boot), separate wrapper container + wrapper database alongside clinic stack. | Single lightweight Python 3.12 / FastAPI container + PostgreSQL 16; matches Medtatvaa's clinic Docker stack. |
+| **2. Canonical Schema & FHIR Control** | Forces mapping into wrapper-specific intermediate models; opaque error handling on NRCeS IG changes. | Full deterministic control over Medtatvaa's canonical ultrasound JSON → NRCeS 6.5.0 FHIR R4 (`DocumentBundle`, `DiagnosticReportImaging`, `ImagingStudy`). |
+| **3. Fidelius Cryptography Ownership** | Bundles Java Fidelius internally (black-box); harder to inspect/test alongside Python services. | Native Python Weierstrass Curve25519 (`X.509` DER SPKI) + HKDF-SHA256 + AES-256-GCM (`app/services/fidelius_crypto.py`), verified live against NHA Java HIU/PHR. |
+| **4. Idempotency, Retries & DLQ** | Wrapper manages internal queues with limited visibility into clinic-side `x-idempotency-key` contracts. | End-to-end SHA-256 payload-conflict idempotency (`409`), exponential backoff retries, circuit breaker, and replayable DLQ (`/api/v1/dlq`). |
+| **5. ABDM Spec Drift & Maintenance** | Upstream wrapper updates lag behind NHA v3 spec changes (e.g. `curve25519` casing, `/phr/web/login/abha/*` paths). | Direct control lets Medtatvaa patch v3 endpoint or payload quirks in minutes with targeted unit/integration tests. |
+| **6. Security & CERT-In WASA Readiness** | Larger third-party Java dependency surface to audit and patch during WASA. | Minimal, pinned Python dependency tree with explicit RS256/RS512 JWT/JWKS, consent RSA signature, SSRF guard, and PHI log redaction. |
+| **7. Multi-Facility / Clinic Scaling** | Wrapper state and config often require per-facility tuning or wrapper-specific multi-tenancy workarounds. | Stateless FastAPI workers backed by PostgreSQL 16 (with `facility_id` / `ABDM_HIP_ID` isolation) and clean `/api/v1/*` contract for both MistiqRad and iMagic Neo. |
+| **8. Team Skillset & Handover Cost** | Requires ongoing Java/Spring Boot expertise to debug wrapper internals. | Pure Python/FastAPI/SQLAlchemy/Alembic stack with 447 automated tests, OpenAPI 3.1 spec, and Postman collection for straightforward handover. |
 
 ## 3. High-Level Data Flow
 1. **Clinic → Gateway (`/api/v1`)**: Registers patient/care contexts and submits canonical ultrasound JSON (`POST /api/v1/records/diagnostic-report`) with `x-idempotency-key`.
@@ -34,6 +42,6 @@ The Medtatvaa ABDM Gateway is a standalone **Health Information Provider (HIP)**
 - `dead_letter_events`: failed outbound ABDM dispatches with replay header metadata (`include_hip_id`, `headers_json`) and atomic `PENDING_RETRY → REPLAYING` locks.
 
 ## 5. Resilience & Security Controls
-- **Inbound Auth**: Fail-closed startup validation outside `local`/`test`; RS256/HS256 Bearer JWT verification with finite `exp` requirement, algorithm-confusion protection, and TTL-cached JWKS/`kid` lookup (`ABDM_VERIFY_WEBHOOK_JWT`, `ABDM_JWT_JWKS_URL`); raw-JSON RSA-SHA256 consent signature verification (`ABDM_VERIFY_CONSENT_SIGNATURE`); constant-time `X-API-Key` enforcement on `/api/v1/*` (`INTERNAL_API_KEY`).
+- **Inbound Auth**: Fail-closed startup validation outside `local`/`test`; RS256/RS512/HS256 Bearer JWT verification with finite `exp` requirement, algorithm-confusion protection, and TTL-cached JWKS/`kid` lookup (`ABDM_VERIFY_WEBHOOK_JWT`, `ABDM_JWT_JWKS_URL`); raw-JSON RSA-SHA256 consent signature verification (`ABDM_VERIFY_CONSENT_SIGNATURE`); constant-time `X-API-Key` enforcement on `/api/v1/*` (`INTERNAL_API_KEY`).
 - **Outbound Resilience & SSRF Guard**: Pooled `httpx.AsyncClient`, lock-protected 401 token invalidation, 3-state `CircuitBreaker` (single-probe `HALF_OPEN`, isolated from third-party HIU pushes), SSRF validation on `dataPushUrl`, capped jittered exponential backoff retries wired into v3 dispatches, and persistent DLQ (`/api/v1/dlq`).
 - **Observability & Privacy**: Automatic `PhiSecretRedactionFilter` + `RedactingFormatter` on root, Uvicorn, and SQLAlchemy loggers redacting Bearer/JWT tokens, `SBX_` secrets, hyphenated secret headers, ABHA addresses/numbers, Aadhaar, OTPs, and mobiles (including tracebacks); Kubernetes `/api/v1/health/live` & `/api/v1/health/ready` probes; pure-ASGI streaming 15 MiB request body limit and security headers.

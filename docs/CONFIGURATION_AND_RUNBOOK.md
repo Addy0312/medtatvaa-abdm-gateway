@@ -6,7 +6,8 @@ See [.env.example](../.env.example) for the full list. Key production settings:
 - `DATABASE_URL=postgresql+asyncpg://<user>:<pass>@<host>:5432/<db>`
 - `ABDM_CLIENT_ID`, `ABDM_CLIENT_SECRET`, `ABDM_HIP_ID`: real NHA credentials (stored only in secret manager / local `.env`).
 - `INTERNAL_API_KEY`: strong random secret required via `X-API-Key` header on `/api/v1/*`.
-- `ABDM_VERIFY_WEBHOOK_JWT=true` + `ABDM_JWT_PUBLIC_KEY_PEM`: verifies ABDM callback Bearer JWTs.
+- `ABDM_VERIFY_WEBHOOK_JWT=true` + `ABDM_JWT_JWKS_URL=https://dev.abdm.gov.in/gateway/v0.5/certs` (or static `ABDM_JWT_PUBLIC_KEY_PEM`): verifies ABDM callback Bearer JWTs. Use the `v0.5/certs` path (the `v3` certs endpoint currently returns HTTP 401).
+- `ABDM_JWT_ALLOWED_ALGORITHMS=RS256,RS512`: allowed RSA signing algorithms for ABDM callback JWTs.
 - `ABDM_VERIFY_CONSENT_SIGNATURE=true` + `ABDM_CONSENT_SIGNING_PUBLIC_KEY_PEM`: verifies consent artefact signatures.
 
 ## 2. Deployment (Docker / Multi-Replica)

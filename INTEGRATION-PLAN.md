@@ -6,7 +6,7 @@ Updated: 2026-12-15. Progress: 14 of 16 steps done (88%).
 
 | # | Step | Status | Evidence |
 |---|---|---|---|
-| 1 | Internal API, canonical report, transaction/idempotency model | done | 446 tests, `docs/openapi.json` |
+| 1 | Internal API, canonical report, transaction/idempotency model | done | 447 tests, `docs/openapi.json` |
 | 2 | FHIR R4 NRCeS bundle build and strict validation | done | `validate_fhir_bundle.py`: 0 blocking errors |
 | 3 | Fidelius crypto and paginated encrypted push | done | `fidelius_selfcheck.py` 25/25, pagination test |
 | 4 | M2 callbacks, consent, retry, DLQ | done | paths match NHA's official 24-operation list |

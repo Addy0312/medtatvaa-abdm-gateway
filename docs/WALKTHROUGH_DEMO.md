@@ -27,7 +27,7 @@ Show Swagger UI at `http://localhost:8000/docs` (automatically disabled outside 
 source venv/bin/activate
 ruff check .
 mypy app
-pytest -q                                        # 446 passed, 1 skipped
+pytest -q                                        # 447 passed, 1 skipped
 python scripts/fidelius_selfcheck.py             # 25/25 oracle checks + AES-GCM
 python scripts/validate_fhir_bundle.py docs/samples/diagnostic-report-bundle.json
 python scripts/sandbox_e2e_check.py              # Full M2 E2E harness

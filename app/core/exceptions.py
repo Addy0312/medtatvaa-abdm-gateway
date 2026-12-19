@@ -39,3 +39,7 @@ class AbdmUnavailableException(MedtatvaaBaseException):
 class CallbackValidationFailedException(MedtatvaaBaseException):
     def __init__(self, message: str = "ABDM webhook callback signature or timestamp verification failed", **kwargs):
         super().__init__(error_code="CALLBACK_VALIDATION_FAILED", message=message, status_code=400, **kwargs)
+
+class TransactionNotFoundException(MedtatvaaBaseException):
+    def __init__(self, message: str = "Gateway transaction was not found", **kwargs):
+        super().__init__(error_code="TRANSACTION_NOT_FOUND", message=message, status_code=404, **kwargs)

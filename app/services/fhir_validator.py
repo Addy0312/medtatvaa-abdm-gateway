@@ -39,6 +39,9 @@ PRACTITIONER_PROFILE = (
 OBSERVATION_PROFILE = (
     "https://nrces.in/ndhm/fhir/r4/StructureDefinition/Observation|6.5.0"
 )
+IMAGING_STUDY_PROFILE = (
+    "https://nrces.in/ndhm/fhir/r4/StructureDefinition/ImagingStudy|6.5.0"
+)
 
 EXPECTED_PROFILES: dict[str, str] = {
     "Composition": DIAGNOSTIC_REPORT_RECORD_PROFILE,
@@ -47,7 +50,12 @@ EXPECTED_PROFILES: dict[str, str] = {
     "Organization": ORGANIZATION_PROFILE,
     "Practitioner": PRACTITIONER_PROFILE,
     "Observation": OBSERVATION_PROFILE,
+    "ImagingStudy": IMAGING_STUDY_PROFILE,
 }
+
+_IMAGING_STUDY_STATUSES = frozenset(
+    {"registered", "available", "cancelled", "entered-in-error", "unknown"}
+)
 
 ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset(EXPECTED_PROFILES.keys())
 
@@ -1239,6 +1247,57 @@ def _extract_outgoing_refs(node: Any, depth: int = 0, seen_ids: set[int] | None 
     return refs
 
 
+def _validate_imaging_study(
+    resource: dict[str, Any],
+    path: str,
+    full_url_to_resource: dict[str, dict[str, Any]],
+    engine: _ValidatorEngine,
+) -> None:
+    status = resource.get("status")
+    if not isinstance(status, str) or status not in _IMAGING_STUDY_STATUSES:
+        engine.add(
+            "IMAGING_STUDY_STATUS_INVALID",
+            f"{path}.status",
+            f"ImagingStudy.status must be one of {sorted(_IMAGING_STUDY_STATUSES)}, got {status!r}.",
+        )
+    subject = resource.get("subject")
+    subject_ref = subject.get("reference") if isinstance(subject, dict) else None
+    if not isinstance(subject_ref, str) or subject_ref not in full_url_to_resource:
+        engine.add(
+            "IMAGING_STUDY_SUBJECT_INVALID",
+            f"{path}.subject",
+            "ImagingStudy.subject must reference a Patient in the bundle.",
+        )
+    elif full_url_to_resource[subject_ref].get("resourceType") != "Patient":
+        engine.add(
+            "IMAGING_STUDY_SUBJECT_INVALID",
+            f"{path}.subject",
+            "ImagingStudy.subject must resolve to a Patient resource.",
+        )
+    identifiers = resource.get("identifier")
+    if not isinstance(identifiers, list) or len(identifiers) == 0:
+        engine.add(
+            "IMAGING_STUDY_IDENTIFIER_MISSING",
+            f"{path}.identifier",
+            "ImagingStudy.identifier must include the DICOM StudyInstanceUID.",
+        )
+    else:
+        has_uid = any(
+            isinstance(ident, dict)
+            and ident.get("system") == "urn:dicom:uid"
+            and isinstance(ident.get("value"), str)
+            and ident["value"].startswith("urn:oid:")
+            and len(ident["value"]) > len("urn:oid:")
+            for ident in identifiers
+        )
+        if not has_uid:
+            engine.add(
+                "IMAGING_STUDY_UID_INVALID",
+                f"{path}.identifier",
+                "ImagingStudy.identifier must contain a DICOM UID entry (system='urn:dicom:uid', value='urn:oid:...').",
+            )
+
+
 def validate_document_bundle(
     bundle: object, policy: ValidationPolicy | None = None
 ) -> ValidationReport:
@@ -1509,6 +1568,8 @@ def validate_document_bundle(
             _validate_practitioner(resource, rpath, engine)
         elif rtype == "Observation":
             _validate_observation(resource, rpath, full_url_to_resource, engine)
+        elif rtype == "ImagingStudy":
+            _validate_imaging_study(resource, rpath, full_url_to_resource, engine)
 
     if len(composition_full_urls) == 1:
         root_comp = composition_full_urls[0]
