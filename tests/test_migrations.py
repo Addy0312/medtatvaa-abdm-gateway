@@ -1,4 +1,4 @@
-# tests/test_migrations_day15.py
+# tests/test_migrations.py
 import os
 import subprocess
 import sys

@@ -139,7 +139,7 @@ def _set_by_path(data: Any, path: str, value: Any) -> None:
     obj[tokens[-1]] = value  # type: ignore[index]
 
 
-def test_valid_day17_bundle_default_policy_has_one_deferred_warning(
+def test_valid_bundle_default_policy_has_one_deferred_warning(
     sample_payload: CanonicalDiagnosticReportPayload,
     builder_config: FhirBuilderConfig,
     bundle_config: FhirBundleConfig,

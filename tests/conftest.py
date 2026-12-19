@@ -8,7 +8,7 @@ import pytest_asyncio
 
 
 def _configure_disposable_test_db() -> str:
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", prefix="pytest_day15_", delete=False)
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", prefix="pytest_gateway_", delete=False)
     tmp_path = tmp.name
     tmp.close()
 

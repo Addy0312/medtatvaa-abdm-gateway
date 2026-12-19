@@ -1,4 +1,4 @@
-# tests/test_day15_diagnostic_report_store.py
+# tests/test_diagnostic_report_store.py
 import json
 from typing import AsyncGenerator
 from unittest.mock import patch
@@ -115,7 +115,7 @@ async def test_store_persists_full_canonical_json_under_care_context_and_patient
 
     tx = GatewayTransaction(
         gateway_transaction_id="gw_test001",
-        idempotency_key="idem-day15-001",
+        idempotency_key="idem-report-001",
         abdm_request_id="req-001",
         operation_type="REPORT_SHARE",
         status=TransactionStatus.PENDING,
@@ -127,7 +127,7 @@ async def test_store_persists_full_canonical_json_under_care_context_and_patient
     record, created = await DiagnosticReportService.persist_canonical_report(
         db=db_session,
         payload=payload,
-        idempotency_key="idem-day15-001",
+        idempotency_key="idem-report-001",
         gateway_transaction=tx,
         commit=True,
     )
